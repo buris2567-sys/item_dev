@@ -28,7 +28,6 @@ include 'includes/header.php';
                     <i class="bi bi-person-plus-fill"></i>
                 </div>
                 <div>
-                    
                     <h1 class="fw-bold fs-3 text-dark mb-1">ลงทะเบียนผู้ใช้งานระบบ</h1>
                     <p class="mb-0 text-muted small">กรอกข้อมูลเพื่อสร้างบัญชีสำหรับขอเบิกสิ่งพิมพ์และของที่ระลึก</p>
                 </div>
@@ -60,13 +59,27 @@ include 'includes/header.php';
                         <label class="form-label" for="phone_number">เบอร์ติดต่อ <span class="text-danger">*</span></label>
                         <input class="form-control" id="phone_number" name="phone_number" maxlength="20" value="<?= htmlspecialchars($old['phone_number'] ?? '') ?>" placeholder="08X-XXX-XXXX" required>
                     </div>
+
+                    <!-- ช่องรหัสผ่าน พร้อมปุ่มดวงตาด้านในกรอบ -->
                     <div class="mb-3">
                         <label class="form-label" for="register_password">รหัสผ่าน <span class="text-danger">*</span></label>
-                        <input class="form-control" id="register_password" type="password" name="password" minlength="8" placeholder="อย่างน้อย 8 ตัวอักษร" required>
+                        <div class="position-relative">
+                            <input class="form-control pe-5" id="register_password" type="password" name="password" minlength="8" placeholder="อย่างน้อย 8 ตัวอักษร" required autocomplete="new-password">
+                            <button class="btn border-0 bg-transparent position-absolute top-50 end-0 translate-middle-y text-muted px-3 shadow-none" type="button" onclick="togglePassword('register_password', this)" aria-label="แสดงหรือซ่อนรหัสผ่าน">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
                     </div>
+
+                    <!-- ช่องยืนยันรหัสผ่าน พร้อมปุ่มดวงตาด้านในกรอบ -->
                     <div>
                         <label class="form-label" for="confirm_password">ยืนยันรหัสผ่าน <span class="text-danger">*</span></label>
-                        <input class="form-control" id="confirm_password" type="password" name="confirm_password" minlength="8" placeholder="กรอกรหัสผ่านอีกครั้ง" required>
+                        <div class="position-relative">
+                            <input class="form-control pe-5" id="confirm_password" type="password" name="confirm_password" minlength="8" placeholder="กรอกรหัสผ่านอีกครั้ง" required autocomplete="new-password">
+                            <button class="btn border-0 bg-transparent position-absolute top-50 end-0 translate-middle-y text-muted px-3 shadow-none" type="button" onclick="togglePassword('confirm_password', this)" aria-label="แสดงหรือซ่อนรหัสผ่าน">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -147,5 +160,21 @@ include 'includes/header.php';
     department.addEventListener('change', () => filterGroups(false));
     filterGroups(true);
 })();
+
+function togglePassword(inputId, btn) {
+    const input = document.getElementById(inputId);
+    const icon = btn.querySelector('i');
+    if (!input || !icon) return;
+
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.classList.remove('bi-eye');
+        icon.classList.add('bi-eye-slash');
+    } else {
+        input.type = 'password';
+        icon.classList.remove('bi-eye-slash');
+        icon.classList.add('bi-eye');
+    }
+}
 </script>
 <?php include 'includes/footer.php'; ?>
