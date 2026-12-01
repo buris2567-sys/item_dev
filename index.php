@@ -31,10 +31,11 @@ if (isset($_SESSION['last_activity'])) {
 // 3. ถ้ายังไม่หมดเวลา ให้อัปเดตเวลาล่าสุดทุกครั้งที่มีการโหลดหน้าเว็บ
 $_SESSION['last_activity'] = time();
 
+// 4. ประกาศตัวแปรอนุญาตให้โหลดไฟล์ย่อย (ห้ามลบบรรทัดนี้)
+define('APP_RUNNING', true);
 
 
-
-// ถ้าไม่มี  $_GET['page']   มีแต่หน้านี้หน้าเดียสเท่านั้นที่เป็นรูปแบบนี้
+// รับค่าหน้าเว็บ และดักกรณีส่งค่าผิดประเภท
 $page = $_GET['page'] ?? 'home';
 $role = $_SESSION['role'] ?? 'User';
 
@@ -89,6 +90,41 @@ if (array_key_exists($page, $routes)) {
             <!-- 🟢 4. พื้นที่ Content ตรงกลางที่จะเปลี่ยนเนื้อหาไปตาม URL -->
             <div class="col p-4 flex-grow-1 d-flex flex-column transition-all" style="font-family: 'Prompt', sans-serif; min-width: 0;">
                 
+<?php if (!empty($_SESSION['alert'])): 
+    $alert = $_SESSION['alert'];
+    unset($_SESSION['alert'], $_SESSION['success']);
+    $isSuccess = ($alert['type'] === 'success');
+?>
+    <div id="actionAlert" 
+         class="alert <?= $isSuccess ? 'alert-success' : 'alert-warning' ?> alert-dismissible fade show border-0 shadow-sm rounded-3 mb-4 d-flex align-items-center justify-content-between flex-wrap gap-2" 
+         role="alert"
+         style="border-left: 5px solid <?= $isSuccess ? '#198754' : '#f59e0b' ?> !important;">
+        <div class="d-flex align-items-center">
+            <i class="bi <?= htmlspecialchars($alert['icon'] ?? 'bi-check-circle-fill') ?> fs-3 me-3"></i>
+            <div>
+                <div class="fw-bold"><?= htmlspecialchars($alert['title']) ?></div>
+                <div class="small"><?= $alert['message'] ?></div>
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+            <?php if (!empty($alert['link'])): ?>
+                <a href="<?= htmlspecialchars($alert['link']) ?>" class="btn btn-sm btn-light border fw-semibold shadow-sm">
+                    <i class="bi bi-file-earmark-text"></i> ดูใบเบิก / พิมพ์ PDF
+                </a>
+            <?php endif; ?>
+            <button type="button" class="btn-close position-static" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    </div>
+    <script>
+        setTimeout(() => {
+            const el = document.getElementById('actionAlert');
+            if (el && typeof bootstrap !== 'undefined') {
+                bootstrap.Alert.getOrCreateInstance(el).close();
+            }
+        }, 7000);
+    </script>
+<?php endif; ?>
+
                 <?php 
                 // 🟢 5. แทรกไฟล์เนื้อหา (เช่น home.php หรือ my_requests.php) มาลงตรงนี้!
                 include $current_file; 

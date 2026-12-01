@@ -5,11 +5,24 @@
  * ดึงข้อมูลทั้งหมด 100% ตามรอบเดือนหรือปีงบประมาณที่เลือก
  */
 
+ob_start();
 session_start();
-require_once '../../config/db.php';
-require_once '../../vendor/autoload.php';
-require_once '../../includes/inventory_report_helper.php';
+require_once __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/../../includes/inventory_report_helper.php';
 
+$tempDir = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . '/mpdf';
+if (!is_dir($tempDir)) {
+    @mkdir($tempDir, 0775, true);
+}
+
+$mpdf = new \Mpdf\Mpdf([
+    'tempDir' => $tempDir,
+    'fontDir' => array_merge($fontDirs, [
+        __DIR__ . '/../../assets/fonts',
+    ]),
+    // ... ค่าอื่นๆ คงเดิมทั้งหมด ...
+]);
 // ตรวจสอบสิทธิ์การเข้าใช้งานเฉพาะ Admin
 if (!isset($_SESSION['user_id']) || strtolower($_SESSION['role'] ?? '') !== 'admin') {
     die("Access Denied: เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดาวน์โหลดรายงานได้");
@@ -243,6 +256,10 @@ $html .= '
 ';
 
 $mpdf->WriteHTML($html);
+
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
 
 $fileName = 'inventory_report_' . ($reportMode === 'fiscal' ? 'fiscal_' . $selectedYear : 'monthly_' . $selectedYear . '_' . $selectedMonth) . '.pdf';
 $mpdf->Output($fileName, 'I');

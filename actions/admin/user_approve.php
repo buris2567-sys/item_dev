@@ -1,7 +1,6 @@
 <?php
 session_start();
-require_once '../../config/db.php';
-// 🟢 เพิ่ม require_once สำหรับ mailer.php
+require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../includes/mailer.php';
 
 if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
@@ -9,86 +8,108 @@ if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // 🟢 (Security) บังคับ user_id เป็นตัวเลข
-    $approve_user_id = intval($_POST['user_id'] ?? 0);
-    $action = $_POST['action'] ?? '';
+    $approve_user_id = (int)($_POST['user_id'] ?? 0);
+    $action =$_POST['action'] ?? '';
 
-    if ($approve_user_id <= 0) {
-        die("เกิดข้อผิดพลาด: รหัสผู้ใช้งานไม่ถูกต้อง");
+    if ($approve_user_id <= 0 || !in_array($action, ['approve', 'reject'], true)) {
+        die("เกิดข้อผิดพลาด: ข้อมูลคำร้องไม่ถูกต้อง");
     }
 
     try {
-        if ($action === 'approve') {
-            // 1 = อนุมัติ
-            $stmt = $pdo->prepare("UPDATE users SET approve_user = 1 WHERE user_id = ?");
-            $stmt->execute([$approve_user_id]);
-            $_SESSION['success'] = 'อนุมัติผู้ใช้งานเรียบร้อยแล้ว';
-            $is_approved = true;
-        } elseif ($action === 'reject') {
-            // 2 = ไม่อนุมัติ
-            $stmt = $pdo->prepare("UPDATE users SET approve_user = 2 WHERE user_id = ?");
-            $stmt->execute([$approve_user_id]);
-            $_SESSION['success'] = 'ไม่อนุมัติผู้ใช้งานเรียบร้อยแล้ว';
-            $is_approved = false;
-        }
-
-        // 🟢 --- เริ่มต้นระบบส่งอีเมลแจ้งเตือนผู้สมัคร ---
-        // แก้ไขเป็น full_name
-        $stmtUser = $pdo->prepare("SELECT email, full_name FROM users WHERE user_id = ?");
+        $stmtUser =$pdo->prepare("SELECT user_id, username, email, full_name FROM users WHERE user_id = ? LIMIT 1");
         $stmtUser->execute([$approve_user_id]);
-        $userData = $stmtUser->fetch();
+        $userData =$stmtUser->fetch(PDO::FETCH_ASSOC);
 
-        if ($userData && !empty($userData['email'])) {
-            $to = $userData['email'];
-
-            if (isset($is_approved) && $is_approved === true) {
-                $subject = "ยินดีต้อนรับ! บัญชีของคุณได้รับการอนุมัติแล้ว - IT Helpdesk";
-                $body = "
-                    <div style='font-family: Arial, sans-serif; color: #333;'>
-                        <h3 style='color: #198754;'>สวัสดีคุณ {$userData['full_name']}</h3>
-                        <p>บัญชีผู้ใช้งานของคุณได้รับการ <b style='color: #198754;'>อนุมัติ</b> เรียบร้อยแล้ว</p>
-                        <p>คุณสามารถคลิกที่ปุ่มด้านล่างเพื่อเข้าสู่ระบบ IT Helpdesk ได้ทันที</p>
-                        <p style='margin-top: 20px;'>
-                            <a href='https://newitem.oap.go.th/index.php?page=login' 
-                               style='padding: 10px 15px; background-color: #0d6efd; color: #fff; text-decoration: none; border-radius: 5px; display: inline-block;'>
-                               เข้าสู่ระบบ
-                            </a>
-                        </p>
-                        <br><br><p>ขอบคุณครับ<br>IT Helpdesk System</p>
-                    </div>
-                ";
-            } else {
-                $subject = "แจ้งผลการลงทะเบียนบัญชีผู้ใช้ - IT Helpdesk";
-                $body = "
-                    <div style='font-family: Arial, sans-serif; color: #333;'>
-                        <h3 style='color: #dc3545;'>สวัสดีคุณ {$userData['full_name']}</h3>
-                        <p>ขออภัย บัญชีผู้ใช้งานของคุณ <b style='color: #dc3545;'>ไม่ได้รับการอนุมัติ</b> ให้เข้าใช้งานระบบในขณะนี้</p>
-                        <br><br><p>ขอบคุณครับ<br>IT Helpdesk System</p>
-                    </div>
-                ";
-            }
-            // 🟢 1. รับค่าผลลัพธ์การส่งอีเมลมาตรวจสอบ
-            $is_sent = sendEmailSystem($to, $subject, $body);
-
-            // 🟢 2. แสดงผลบนหน้าจอให้เห็นชัดๆ
-            if ($is_sent) {
-                echo "<h1 style='color: green;'>✅ ส่งอีเมลสำเร็จ! ส่งไปที่: {$to}</h1>";
-            } else {
-                echo "<h1 style='color: red;'>❌ ส่งอีเมลไม่สำเร็จ! ลองเช็ค Error จาก PHPMailer ด้านบนครับ</h1>";
-            }
-        } else {
-            // กรณีดึงข้อมูลมาแล้วไม่เจออีเมล
-            echo "<h1 style='color: orange;'>⚠️ ไม่พบข้อมูลอีเมลของผู้ใช้รหัส {$approve_user_id} ในฐานข้อมูล</h1>";
+        if (!$userData) {
+            throw new Exception("ไม่พบข้อมูลผู้ใช้งานในระบบ");
         }
-        // 🟢 --- สิ้นสุดระบบส่งอีเมล ---
 
-        echo "<br><a href='../../index.php?page=request_register' style='font-size: 20px;'>คลิกเพื่อกลับไปหน้าหลัก</a>";
+        $is_approved = ($action === 'approve');
+        $newStatus   =$is_approved ? 1 : 2;
 
-        // 🟢 3. ปิดคำสั่ง Redirect เปลี่ยนหน้าชั่วคราว (ใส่ // ข้างหน้า)
-        // header("Location: ../../index.php?page=request_register");
-        // exit;
+        $stmt =$pdo->prepare("UPDATE users SET approve_user = ? WHERE user_id = ?");
+        $stmt->execute([$newStatus,$approve_user_id]);
 
     } catch (Exception $e) {
-        die("Database Error: " . $e->getMessage());
+        die("Database Error: " . htmlspecialchars($e->getMessage()));
     }
+
+    // --- ส่งอีเมลแจ้งผลการพิจารณาให้ผู้ลงทะเบียน ---
+    $is_sent = false;
+    $to = trim($userData['email'] ?? '');
+
+    $protocol = (!empty($_SERVER['HTTPS']) &&$_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host     =$_SERVER['HTTP_HOST'] ?? 'newitem.oap.go.th';
+    $basePath = rtrim(dirname(dirname(dirname($_SERVER['SCRIPT_NAME']))), '/\\');
+    $loginUrl = "{$protocol}://{$host}{$basePath}/login.php";
+
+    $safeName     = htmlspecialchars($userData['full_name'] ?? '-');
+    $safeUsername = htmlspecialchars($userData['username'] ?? '-');
+
+    if (!empty($to)) {
+        if ($is_approved) {$subject = "แจ้งผลการอนุมัติบัญชีผู้ใช้งาน - ระบบเบิกสิ่งพิมพ์และของที่ระลึก";
+            $body = "
+            <div style='font-family: Tahoma, Arial, sans-serif; background:#f4f6f8; padding:24px;'>
+                <div style='max-width:600px; margin:0 auto; background:#ffffff; border-radius:12px; overflow:hidden; border:1px solid #e5e7eb;'>
+                    <div style='background:#198754; color:#ffffff; padding:16px 24px;'>
+                        <h3 style='margin:0; font-size:18px;'>บัญชีผู้ใช้งานได้รับการอนุมัติแล้ว</h3>
+                    </div>
+                    <div style='padding:24px; color:#333; line-height:1.6;'>
+                        <p style='margin-top:0;'>สวัสดีคุณ <b>{$safeName}</b>,</p>
+                        <p>บัญชีผู้ใช้งาน (Username: <b>{$safeUsername}</b>) ของคุณได้รับการ <b style='color:#198754;'>อนุมัติ</b> ให้เข้าใช้งานระบบเบิกสิ่งพิมพ์และของที่ระลึกเรียบร้อยแล้ว</p>
+                        <div style='margin:24px 0; text-align:center;'>
+                            <a href='{$loginUrl}' style='padding:12px 24px; background-color:#111827; color:#ffffff; text-decoration:none; font-weight:bold; border-radius:8px; display:inline-block;'>
+                                เข้าสู่ระบบใช้งานทันที
+                            </a>
+                        </div>
+                        <hr style='border:0; border-top:1px solid #eee; margin:20px 0;'>
+                        <p style='margin-bottom:0; font-size:13px; color:#666;'>ระบบบริหารจัดการสิ่งพิมพ์และของที่ระลึก (OAP)</p>
+                    </div>
+                </div>
+            </div>";
+        } else {
+            $subject = "แจ้งผลการลงทะเบียนบัญชีผู้ใช้ - ระบบเบิกสิ่งพิมพ์และของที่ระลึก";
+            $body = "
+            <div style='font-family: Tahoma, Arial, sans-serif; background:#f4f6f8; padding:24px;'>
+                <div style='max-width:600px; margin:0 auto; background:#ffffff; border-radius:12px; overflow:hidden; border:1px solid #e5e7eb;'>
+                    <div style='background:#dc3545; color:#ffffff; padding:16px 24px;'>
+                        <h3 style='margin:0; font-size:18px;'>แจ้งผลการพิจารณาบัญชีผู้ใช้งาน</h3>
+                    </div>
+                    <div style='padding:24px; color:#333; line-height:1.6;'>
+                        <p style='margin-top:0;'>สวัสดีคุณ <b>{$safeName}</b>,</p>
+                        <p>ขออภัย บัญชีผู้ใช้งานของคุณ <b style='color:#dc3545;'>ไม่ได้รับการอนุมัติ</b> ให้เข้าใช้งานระบบในขณะนี้ หากมีข้อสงสัยกรุณาติดต่อผู้ดูแลระบบ</p>
+                        <hr style='border:0; border-top:1px solid #eee; margin:20px 0;'>
+                        <p style='margin-bottom:0; font-size:13px; color:#666;'>ระบบบริหารจัดการสิ่งพิมพ์และของที่ระลึก (OAP)</p>
+                    </div>
+                </div>
+            </div>";
+        }
+
+        try {
+            $is_sent = sendEmailSystem($to, $subject,$body);
+        } catch (Throwable $mailEx) {$is_sent = false;
+        }
+    }
+
+    // --- ตั้งค่าแถบแจ้งเตือนสีเขียวเพื่อนำไปแสดงในหน้าตาราง request_register ---
+    $actionLabel =$is_approved ? 'อนุมัติผู้ใช้งาน' : 'ปฏิเสธคำขอผู้ใช้งาน';
+    $emailLabel  = htmlspecialchars($to ?: 'ไม่ระบุอีเมล');
+
+    if ($is_sent) {$_SESSION['alert'] = [
+            'type'    => 'success',
+            'icon'    => 'bi-envelope-check-fill',
+            'title'   => "{$actionLabel}และส่งอีเมลแจ้งเตือนสำเร็จ",
+            'message' => "อัปเดตสถานะของ <b>{$safeName}</b> และส่งอีเมลแจ้งผลไปที่ <b>{$emailLabel}</b> เรียบร้อยแล้ว"
+        ];
+    } else {
+        $_SESSION['alert'] = [
+            'type'    => 'warning',
+            'icon'    => 'bi-exclamation-triangle-fill',
+            'title'   => "{$actionLabel}เรียบร้อยแล้ว (แต่ส่งอีเมลไม่สำเร็จ)",
+            'message' => "บันทึกสถานะของ <b>{$safeName}</b> แล้ว แต่ไม่สามารถส่งอีเมลไปยัง <b>{$emailLabel}</b> ได้"
+        ];
+    }
+
+    header("Location: ../../index.php?page=request_register");
+    exit;
 }

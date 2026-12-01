@@ -1,5 +1,4 @@
 <?php
-// ป้องกันการเข้าไฟล์โดยตรง และตรวจสอบสิทธิ์ Admin
 if (!defined('APP_RUNNING')) exit('Forbidden');
 if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') exit('Unauthorized');
 
@@ -11,19 +10,14 @@ $countWait     = $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'User' AND
 $countActive   = $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'User' AND approve_user = 1")->fetchColumn();
 $countInactive = $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'User' AND approve_user = 2")->fetchColumn();
 
-// ดึงข้อมูลผู้ใช้งาน
+// ดึงข้อมูลผู้ใช้งาน (เพิ่ม email เพื่อแสดงใน Popup ยืนยัน)
 $users = $pdo->query("
-    SELECT user_id, username, full_name, created_at, approve_user, role 
+    SELECT user_id, username, full_name, email, created_at, approve_user, role 
     FROM users 
     WHERE role = 'User' 
     ORDER BY created_at DESC 
 ")->fetchAll();
 
-$success = $_SESSION['success'] ?? '';
-unset($_SESSION['success']);
-?>
-
-<?php
 $pageHeader = [
     'icon'  => 'bi-person-plus',
     'title' => 'จัดการคำร้องลงทะเบียนผู้ใช้ใหม่',
@@ -31,16 +25,9 @@ $pageHeader = [
 include 'components/ui/page_header.php';
 ?>
 
-<?php if ($success): ?>
-    <div class="alert alert-success border-0 shadow-sm rounded-3 mb-4" role="alert">
-        <i class="bi bi-check-circle me-1"></i><?= htmlspecialchars($success) ?>
-    </div>
-<?php endif; ?>
-
 <!-- Card ตารางรายการคำขอ -->
 <div class="card border-0 rounded-4 shadow-sm mb-5 border-warning border-top border-4 bg-white">
     <?php
-    // ปุ่ม Filter สถานะ (ทั้งหมด / รอการพิจารณา / อนุมัติแล้ว / ไม่อนุมัติ)
     ob_start(); ?>
     <button type="button" class="btn btn-warning text-dark fw-bold px-3 py-1 rounded-pill filter-btn active" data-status="all">
         ทั้งหมด <span class="badge text-dark ms-1 rounded-pill fs-6"><?= $countAll ?></span>
@@ -80,7 +67,7 @@ include 'components/ui/page_header.php';
             <tbody class="border-top-0">
                 <?php if (empty($users)): ?>
                     <tr>
-                        <td colspan="5" class="text-center py-5 text-muted border-0">
+                        <td colspan="6" class="text-center py-5 text-muted border-0">
                             <div class="bg-light rounded-circle d-inline-flex justify-content-center align-items-center mb-3 shadow-sm" style="width: 70px; height: 70px;">
                                 <i class="bi bi-people fs-2 text-secondary opacity-50"></i>
                             </div>
@@ -103,13 +90,9 @@ include 'components/ui/page_header.php';
                             $badgeClass .= 'bg-danger text-white';
                         }
                     ?>
-                        <tr class="user-row" 
-                            data-status="<?= $statusVal ?>" 
-                            style="border-bottom: 1px solid #f8f9fa;">
-                            
+                        <tr class="user-row" data-status="<?= $statusVal ?>" style="border-bottom: 1px solid #f8f9fa;">
                             <td class="fw-bold text-muted py-3"><?= $index + 1 ?></td>
-                            
-                            <!-- คลาส user-fullname สำหรับค้นหา -->
+
                             <td class="text-dark fw-semibold text-start user-fullname">
                                 <?= htmlspecialchars($user['full_name'] ?? '') ?>
                             </td>
@@ -119,47 +102,55 @@ include 'components/ui/page_header.php';
                             </td>
 
                             <td class="text-muted"><?= date('d/m/Y H:i', strtotime($user['created_at'])) ?></td>
-                            
+
                             <td>
                                 <span class="badge fs-6 fw-bold px-1 py-2 <?= $badgeClass ?>" style="min-width: 100px;">
                                     <?= htmlspecialchars($statusText) ?>
                                 </span>
                             </td>
-                            
+
                             <td>
                                 <div class="row g-2 justify-content-center">
                                     <div class="col-2">
-                                        <a href="index.php?page=request_view_user&id=<?= $user['user_id'] ?>" class="btn btn-sm  fw-bold w-100 shadow-sm" title="ดูรายละเอียด">
+                                        <a href="index.php?page=request_view_user&id=<?= (int)$user['user_id'] ?>" class="btn btn-sm btn-light border fw-bold w-100 shadow-sm" title="ดูรายละเอียด">
                                             <i class="bi bi-eye"></i>
                                         </a>
                                     </div>
                                     <?php if ($statusVal === 0): ?>
                                         <div class="col-4">
-                                            <form action="actions/admin/user_approve.php" method="POST" class="d-inline" onsubmit="return confirm('ยืนยันการอนุมัติผู้ใช้งานนี้?');">
-                                                <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['user_id']) ?>">
-                                                <input type="hidden" name="action" value="approve">
-                                                <button type="submit" class="btn btn-sm bg-success bg-opacity-25 fw-bold w-100 shadow-sm"> <i class="bi bi-check2"></i>  อนุมัติ</button>
-                                            </form>
+                                            <button type="button"
+                                                    class="btn btn-sm bg-success bg-opacity-25 text-success fw-bold w-100 shadow-sm user-action-btn"
+                                                    data-user-id="<?= (int)$user['user_id'] ?>"
+                                                    data-fullname="<?= htmlspecialchars($user['full_name'] ?? '-') ?>"
+                                                    data-username="<?= htmlspecialchars($user['username'] ?? '-') ?>"
+                                                    data-email="<?= htmlspecialchars($user['email'] ?? '-') ?>"
+                                                    data-action="approve">
+                                                <i class="bi bi-check2"></i> อนุมัติ
+                                            </button>
                                         </div>
                                         <div class="col-5">
-                                            <form action="actions/admin/user_approve.php" method="POST" class="d-inline" onsubmit="return confirm('ยืนยันการไม่อนุมัติผู้ใช้งานนี้?');">
-                                                <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['user_id']) ?>">
-                                                <input type="hidden" name="action" value="reject">
-                                                <button type="submit" class="btn btn-sm bg-danger bg-opacity-25  fw-bold w-100 shadow-sm"> <i class="bi bi-x"></i>  ไม่อนุมัติ</button>
-                                            </form>
+                                            <button type="button"
+                                                    class="btn btn-sm bg-danger bg-opacity-25 text-danger fw-bold w-100 shadow-sm user-action-btn"
+                                                    data-user-id="<?= (int)$user['user_id'] ?>"
+                                                    data-fullname="<?= htmlspecialchars($user['full_name'] ?? '-') ?>"
+                                                    data-username="<?= htmlspecialchars($user['username'] ?? '-') ?>"
+                                                    data-email="<?= htmlspecialchars($user['email'] ?? '-') ?>"
+                                                    data-action="reject">
+                                                <i class="bi bi-x"></i> ไม่อนุมัติ
+                                            </button>
                                         </div>
                                     <?php else: ?>
-                                        <div class="col-4"><button class="btn btn-sm btn-success fw-bold w-100 shadow-sm disabled" style="opacity: 0;">-</button></div>
-                                        <div class="col-4"><button class="btn btn-sm btn-danger fw-bold w-100 shadow-sm disabled" style="opacity: 0;">-</button></div>
+                                        <div class="col-4"><button class="btn btn-sm disabled w-100" style="opacity: 0;">-</button></div>
+                                        <div class="col-5"><button class="btn btn-sm disabled w-100" style="opacity: 0;">-</button></div>
                                     <?php endif; ?>
                                 </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
-                
+
                 <tr id="noDataSearchRowUser" style="display: none;">
-                    <td colspan="5" class="text-center py-5 text-muted border-0">
+                    <td colspan="6" class="text-center py-5 text-muted border-0">
                         <h6 class="fw-bold mb-0">ไม่พบรายการที่ค้นหา</h6>
                     </td>
                 </tr>
@@ -173,11 +164,85 @@ include 'components/ui/page_header.php';
     ?>
 </div>
 
+<!-- Popup Modal ยืนยันการอนุมัติ/ไม่อนุมัติจากหน้าตาราง -->
+<div class="modal fade" id="listConfirmUserModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <form action="actions/admin/user_approve.php" method="POST" id="listUserApproveForm">
+                <input type="hidden" name="user_id" id="listModalUserId" value="">
+                <input type="hidden" name="action" id="listModalAction" value="">
+
+                <div class="modal-body p-4 text-center">
+                    <div id="listModalIconWrap" class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 68px; height: 68px;">
+                        <i id="listModalIcon" class="bi fs-1"></i>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-2" id="listModalTitle"></h5>
+                    <p class="text-muted mb-3 small" id="listModalDesc"></p>
+
+                    <div class="bg-light rounded-3 p-3 text-start small border">
+                        <div class="mb-1"><span class="text-muted">ชื่อ-นามสกุล:</span> <strong class="text-dark" id="listModalFullname"></strong></div>
+                        <div class="mb-1"><span class="text-muted">ชื่อบัญชี:</span> <strong class="text-dark" id="listModalUsername"></strong></div>
+                        <div><span class="text-muted">ส่งอีเมลแจ้งผลไปที่:</span> <strong class="text-primary" id="listModalEmail"></strong></div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-0 px-4 pb-4 pt-0 justify-content-center gap-2">
+                    <button type="button" class="btn btn-light border rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" id="listModalSubmitBtn" class="btn rounded-pill px-4 fw-bold shadow-sm">ยืนยัน</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script src="assets/js/table_pagination.js"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function() {
-    
-    // --- 1. ระบบค้นหาและตัวกรองสถานะ (แบบเดียวกับหมวดหมู่) ---
+    // --- 1. เปิด Modal ยืนยันเมื่อคลิกปุ่มในตาราง ---
+    document.querySelectorAll('.user-action-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const action   = this.dataset.action;
+            const iconWrap = document.getElementById('listModalIconWrap');
+            const icon     = document.getElementById('listModalIcon');
+            const title    = document.getElementById('listModalTitle');
+            const desc     = document.getElementById('listModalDesc');
+            const submit   = document.getElementById('listModalSubmitBtn');
+
+            document.getElementById('listModalUserId').value        = this.dataset.userId;
+            document.getElementById('listModalAction').value        = action;
+            document.getElementById('listModalFullname').textContent = this.dataset.fullname;
+            document.getElementById('listModalUsername').textContent = this.dataset.username;
+            document.getElementById('listModalEmail').textContent    = this.dataset.email;
+
+            if (action === 'approve') {
+                iconWrap.style.backgroundColor = '#d1e7dd';
+                iconWrap.style.color = '#198754';
+                icon.className = 'bi bi-person-check-fill fs-1';
+                title.textContent = 'ยืนยันการอนุมัติผู้ใช้งาน?';
+                desc.textContent = 'ระบบจะเปิดสิทธิ์การเข้าใช้งานและส่งอีเมลแจ้งผู้ลงทะเบียนทันที';
+                submit.className = 'btn btn-success rounded-pill px-4 fw-bold shadow-sm';
+                submit.innerHTML = '<i class="bi bi-check-lg me-1"></i> ยืนยันอนุมัติ';
+            } else {
+                iconWrap.style.backgroundColor = '#f8d7da';
+                iconWrap.style.color = '#dc3545';
+                icon.className = 'bi bi-person-x-fill fs-1';
+                title.textContent = 'ยืนยันการไม่อนุมัติผู้ใช้งาน?';
+                desc.textContent = 'ระบบจะปฏิเสธคำร้องนี้และส่งอีเมลแจ้งผลให้ผู้ลงทะเบียนทราบ';
+                submit.className = 'btn btn-danger rounded-pill px-4 fw-bold shadow-sm';
+                submit.innerHTML = '<i class="bi bi-x-lg me-1"></i> ยืนยันไม่อนุมัติ';
+            }
+
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('listConfirmUserModal')).show();
+        });
+    });
+
+    document.getElementById('listUserApproveForm')?.addEventListener('submit', function() {
+        const submit = document.getElementById('listModalSubmitBtn');
+        submit.disabled = true;
+        submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>กำลังส่งอีเมล...';
+    });
+
+    // --- 2. ระบบค้นหาและตัวกรองสถานะ ---
     let currentStatusFilter = 'all';
     const searchBox = document.getElementById('searchUserInput');
     const rows = document.querySelectorAll('.user-row');
@@ -208,24 +273,20 @@ document.addEventListener("DOMContentLoaded", function() {
         }
     }
 
-    // จับ Event การพิมพ์ค้นหา
     if (searchBox) {
         searchBox.addEventListener('input', applyFilterAndSearch);
     }
 
-    // จับ Event การคลิกปุ่มกรองสถานะ
     document.querySelectorAll('.filter-btn').forEach(btn => {
         btn.addEventListener('click', function() {
-            // ล้างสีปุ่มเดิมทั้งหมด
             document.querySelectorAll('.filter-btn').forEach(b => {
                 b.classList.remove('btn-warning', 'text-dark', 'btn-success', 'btn-danger', 'text-white', 'active');
                 b.classList.add('bg-white', 'border', 'text-secondary');
             });
-            
-            // ใส่สีให้ปุ่มที่ถูกคลิก
+
             this.classList.remove('bg-white', 'border', 'text-secondary');
             this.classList.add('active');
-            
+
             currentStatusFilter = this.getAttribute('data-status');
 
             if (currentStatusFilter === 'all') this.classList.add('btn-warning', 'text-dark');
@@ -237,7 +298,7 @@ document.addEventListener("DOMContentLoaded", function() {
         });
     });
 
-    // --- 2. ระบบแบ่งหน้า (Pagination) ---
+    // --- 3. ระบบแบ่งหน้า (Pagination) ---
     if (typeof initTablePagination === 'function') {
         initTablePagination({
             rowSelector: '.user-row',
@@ -245,7 +306,6 @@ document.addEventListener("DOMContentLoaded", function() {
             noDataSelector: '#noDataSearchRowUser',
             triggerInputs: searchBox ? [searchBox] : [],
             filterLogic: function(row) {
-                // ผูกเข้ากับตรรกะด้านบน
                 if (!searchBox) return true;
                 const keyword = searchBox.value.toLowerCase().trim();
                 const rowStatus = row.getAttribute('data-status');
@@ -253,10 +313,7 @@ document.addEventListener("DOMContentLoaded", function() {
                 const rowAccount = row.querySelector('.user-username').textContent.toLowerCase();
 
                 const matchStatus = (currentStatusFilter === 'all' || rowStatus === currentStatusFilter);
-                const matchKeyword = rowName.includes(keyword);
-                const matchAccount = rowAccount.includes(keyword);
-                
-                return matchStatus && (matchKeyword || matchAccount);
+                return matchStatus && (rowName.includes(keyword) || rowAccount.includes(keyword));
             }
         });
     }

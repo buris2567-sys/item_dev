@@ -1,9 +1,9 @@
 <?php
 session_start();
-require_once '../../config/db.php';
+require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../includes/mailer.php';
+require_once __DIR__ . '/../../includes/export_helper.php';
 
-// ตรวจสอบสิทธิ์ว่าใช่ Admin หรือไม่
 if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
     die("<div style='color:red; padding: 20px;'><b>Access Denied:</b> คุณไม่มีสิทธิ์เข้าถึงหน้านี้ หรือ Session หมดอายุ กรุณาเข้าสู่ระบบใหม่ <a href='../../login.php'>คลิกที่นี่</a></div>");
 }
@@ -22,7 +22,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $pdo->beginTransaction();
 
-        // ตรวจสอบสถานะปัจจุบันของคำร้องก่อนดำเนินการ
         $stmtCheck = $pdo->prepare("SELECT status FROM requests WHERE request_id = ? FOR UPDATE");
         $stmtCheck->execute([$request_id]);
         $currentStatus = $stmtCheck->fetchColumn();
@@ -31,13 +30,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception("ไม่พบข้อมูลคำร้องในระบบ");
         }
 
-        // 🔴 กรณีที่ 1: ยกเลิกคำร้อง (Cancel)
         if ($action === 'cancel') {
             if ($currentStatus === 'ยกเลิก') {
                 throw new Exception("คำร้องนี้ถูกยกเลิกไปแล้ว");
             }
 
-            // ถ้าเคย "อนุมัติ" ไปแล้ว ต้องคืนสต็อกสินค้ากลับเข้าคลัง
             if ($currentStatus === 'อนุมัติ' || $currentStatus === 'อนุมัติบางส่วน') {
                 $stmtGetItems = $pdo->prepare("SELECT item_id, approved_qty FROM request_items WHERE request_id = ?");
                 $stmtGetItems->execute([$request_id]);
@@ -68,14 +65,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            // ปรับยอดอนุมัติให้เป็น 0 และอัปเดตสถานะใบเบิก
             $pdo->prepare("UPDATE request_items SET approved_qty = 0, item_status = 'ยกเลิก' WHERE request_id = ?")->execute([$request_id]);
             $stmtUpdateReq = $pdo->prepare("UPDATE requests SET status = 'ยกเลิก', admin_comment = ?, approved_by = ?, approved_at = NOW(), is_read_user = 0 WHERE request_id = ?");
             $stmtUpdateReq->execute([$admin_comment, $admin_id, $request_id]);
 
-        // 🟢 กรณีที่ 2: พิจารณาอนุมัติ (Approve)
         } elseif ($action === 'approve') {
-            // ป้องกันการกดอนุมัติซ้ำหากรายการนี้พิจารณาไปแล้ว
             if ($currentStatus !== 'รออนุมัติ' && $currentStatus !== 'รอดำเนินการ') {
                 throw new Exception("คำร้องนี้ได้รับการพิจารณาไปแล้ว (สถานะปัจจุบัน: {$currentStatus})");
             }
@@ -138,7 +132,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtUpdateReq->execute([$final_status, $admin_comment, $admin_id, $request_id]);
         }
 
-        // 🟢 ยืนยันการบันทึกข้อมูลลงฐานข้อมูลก่อนส่งอีเมล
         $pdo->commit();
 
     } catch (Exception $e) {
@@ -148,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         die("<div style='color:red; padding: 20px; font-size: 20px;'><b>Database Error:</b> " . htmlspecialchars($e->getMessage()) . "<br><br><a href='javascript:history.back()'>ย้อนกลับ</a></div>");
     }
 
-    // 🟢 --- เริ่มต้นระบบส่งอีเมลแจ้งเตือนผู้เบิก (ทำหลัง Commit เพื่อไม่ให้กระทบสต็อก) ---
+    // --- ส่งอีเมลแจ้งผู้เบิกพร้อมแนบไฟล์ PDF และ Excel ---
     $stmtReq = $pdo->prepare("
         SELECT r.request_no, r.status, u.email, u.full_name 
         FROM requests r 
@@ -160,63 +153,109 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $is_sent = false;
     $to = $reqData['email'] ?? '';
+    $attachments = [];
+
+    // 1. สร้างไฟล์ PDF และ Excel อัตโนมัติเมื่อพิจารณาคำร้อง
+    if ($action === 'approve') {
+        try {
+            $autoFiles = buildRequestFilesForMail($pdo, $request_id);
+            if ($autoFiles) {
+                $attachments = array_merge($attachments, $autoFiles);
+            }
+        } catch (Throwable $ex) {
+            error_log('Auto PDF/Excel Attachment Error: ' . $ex->getMessage());
+        }
+    }
+
+    // 2. รองรับไฟล์แนบเพิ่มเติมกรณี Admin อัปโหลดจากหน้าฟอร์ม (ถ้ามี)
+    if (!empty($_FILES['extra_files']['name'][0])) {
+        $allowedExts = ['pdf', 'xls', 'xlsx'];
+        foreach ($_FILES['extra_files']['name'] as $idx => $origName) {
+            if ($_FILES['extra_files']['error'][$idx] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+                if (in_array($ext, $allowedExts, true)) {
+                    $attachments[] = [
+                        'path' => $_FILES['extra_files']['tmp_name'][$idx],
+                        'name' => basename($origName)
+                    ];
+                }
+            }
+        }
+    }
 
     if ($reqData && !empty($to)) {
-        if ($action === 'cancel') {
-            $subject = "แจ้งผล: คำร้องถูกยกเลิก (ใบเบิก {$reqData['request_no']})";
-            $statusText = "<b style='color: #dc3545;'>ถูกยกเลิก</b>";
-        } else {
-            $subject = "แจ้งผล: {$reqData['status']}ใบเบิก {$reqData['request_no']} - ระบบเบิกสิ่งพิมพ์และของที่ระลึก";
-            $statusColor = ($reqData['status'] === 'ไม่อนุมัติ') ? '#dc3545' : '#198754';
-            $statusText = "<b style='color: {$statusColor};'>{$reqData['status']}</b>";
-        }
-
         $safeName    = htmlspecialchars($reqData['full_name']);
         $safeReqNo   = htmlspecialchars($reqData['request_no']);
         $safeComment = !empty($admin_comment) ? nl2br(htmlspecialchars($admin_comment)) : "-";
 
+        if ($action === 'cancel') {
+            $subject = "แจ้งผล: คำร้องถูกยกเลิก (ใบเบิก {$reqData['request_no']})";
+            $badgeBg = '#fee2e2';
+            $badgeColor = '#dc3545';
+            $statusLabel = 'ถูกยกเลิก';
+        } else {
+            $subject = "แจ้งผล: {$reqData['status']}ใบเบิก {$reqData['request_no']} - ระบบเบิกสิ่งพิมพ์และของที่ระลึก";
+            $isReject = ($reqData['status'] === 'ไม่อนุมัติ');
+            $badgeBg = $isReject ? '#fee2e2' : '#d1fae5';
+            $badgeColor = $isReject ? '#dc3545' : '#0f5132';
+            $statusLabel = htmlspecialchars($reqData['status']);
+        }
+
+        $attachBanner = !empty($attachments)
+            ? "<p style='background:#f8f9fa; border:1px solid #e9ecef; padding:10px 14px; border-radius:8px; font-size:14px;'>📎 <b>เอกสารแนบ:</b> แนบไฟล์ใบเบิก (PDF) และสรุปรายการ (Excel) มาพร้อมอีเมลฉบับนี้แล้ว</p>"
+            : "";
+
         $body = "
-            <div style='font-family: Arial, sans-serif; color: #333; max-width: 600px; line-height: 1.6;'>
-                <h3 style='color: #b45309;'>สวัสดีคุณ {$safeName}</h3>
-                <p>ระบบขอแจ้งผลการพิจารณาคำร้องขอเบิกสิ่งพิมพ์และของที่ระลึก หมายเลข <b>{$safeReqNo}</b> ของคุณ</p>
-                <p>สถานะปัจจุบัน: {$statusText}</p>
-                <p><b>หมายเหตุจาก Admin:</b> {$safeComment}</p>
-                <hr style='border: 1px solid #eee; margin: 20px 0;'>
-                <p>คุณสามารถเข้าสู่ระบบเพื่อตรวจสอบรายการที่ได้รับอนุมัติได้เลยครับ</p>
-                <p><br>ขอบคุณครับ<br>ระบบเบิกสิ่งพิมพ์และของที่ระลึก</p>
+            <div style='font-family: Tahoma, Arial, sans-serif; background:#f4f6f8; padding:24px;'>
+                <div style='max-width:600px; margin:0 auto; background:#ffffff; border-radius:12px; overflow:hidden; border:1px solid #e5e7eb;'>
+                    <div style='background:#b45309; color:#ffffff; padding:16px 24px;'>
+                        <h3 style='margin:0; font-size:18px;'>แจ้งผลการพิจารณาคำร้องขอเบิก</h3>
+                    </div>
+                    <div style='padding:24px; color:#333; line-height:1.6;'>
+                        <p style='margin-top:0;'>สวัสดีคุณ <b>{$safeName}</b>,</p>
+                        <p>ระบบขอแจ้งผลการพิจารณาคำร้องขอเบิกสิ่งพิมพ์และของที่ระลึก หมายเลข <b>{$safeReqNo}</b></p>
+                        <p>สถานะปัจจุบัน: <span style='background:{$badgeBg}; color:{$badgeColor}; padding:4px 12px; border-radius:99px; font-weight:bold;'>{$statusLabel}</span></p>
+                        <p><b>หมายเหตุจากผู้ดูแลระบบ:</b><br>{$safeComment}</p>
+                        {$attachBanner}
+                        <hr style='border:0; border-top:1px solid #eee; margin:20px 0;'>
+                        <p style='margin-bottom:0; font-size:14px; color:#666;'>ขอบคุณครับ<br>ระบบเบิกสิ่งพิมพ์และของที่ระลึก (OAP)</p>
+                    </div>
+                </div>
             </div>
         ";
 
         try {
-            $is_sent = sendEmailSystem($to, $subject, $body);
-        } catch (Exception $mailEx) {
+            $is_sent = sendEmailSystem($to, $subject, $body, $attachments);
+        } catch (Throwable $mailEx) {
             $is_sent = false;
         }
     }
 
-    // 🟢 สร้างข้อความ Alert สำหรับนำไปแสดงในหน้าถัดไป
     $reqNoLabel = htmlspecialchars($reqData['request_no'] ?? $request_id);
     $emailLabel = htmlspecialchars($to);
+    $attachText = !empty($attachments) ? ' พร้อมไฟล์แนบ PDF/Excel' : '';
 
     if ($is_sent) {
         $_SESSION['alert'] = [
             'type'    => 'success',
             'icon'    => 'bi-envelope-check-fill',
             'title'   => 'ดำเนินการและส่งอีเมลสำเร็จ',
-            'message' => "อัปเดตสถานะใบเบิก <b>{$reqNoLabel}</b> และส่งอีเมลแจ้งเตือนไปที่ <b>{$emailLabel}</b> เรียบร้อยแล้ว"
+            'message' => "อัปเดตใบเบิก <b>{$reqNoLabel}</b> และส่งอีเมล{$attachText}ไปที่ <b>{$emailLabel}</b> เรียบร้อยแล้ว",
+            'link'    => "index.php?page=request_view&id=" . urlencode($request_id)
         ];
     } else {
         $_SESSION['alert'] = [
             'type'    => 'warning',
             'icon'    => 'bi-exclamation-triangle-fill',
             'title'   => 'บันทึกสถานะเรียบร้อยแล้ว (แต่ส่งอีเมลไม่สำเร็จ)',
-            'message' => "อัปเดตสถานะใบเบิก <b>{$reqNoLabel}</b> แล้ว แต่ไม่สามารถส่งอีเมลไปยัง <b>" . ($emailLabel ?: 'ผู้เบิก') . "</b> ได้"
+            'message' => "อัปเดตใบเบิก <b>{$reqNoLabel}</b> ลงระบบแล้ว แต่ไม่สามารถส่งอีเมลไปยัง <b>" . ($emailLabel ?: 'ผู้เบิก') . "</b> ได้",
+            'link'    => "index.php?page=request_view&id=" . urlencode($request_id)
         ];
     }
 
-    // เก็บไว้เผื่อหน้าเก่าของคุณยังเช็ค $_SESSION['success'] อยู่
     $_SESSION['success'] = $_SESSION['alert']['title'];
 
-    header("Location: ../../index.php?page=request_view&id=" . $request_id);
+    // เด้งกลับไปหน้าตารางคำร้องเพื่อให้ Admin ไล่อนุมัติรายการถัดไปได้ต่อเนื่อง
+    header("Location: ../../index.php?page=request_list");
     exit;
 }

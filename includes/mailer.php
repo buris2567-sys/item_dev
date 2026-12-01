@@ -7,12 +7,12 @@ require_once __DIR__ . '/../libs/PHPMailer/Exception.php';
 require_once __DIR__ . '/../libs/PHPMailer/PHPMailer.php';
 require_once __DIR__ . '/../libs/PHPMailer/SMTP.php';
 
-function sendEmailSystem($toEmail, $subject, $htmlBody)
+// เพื่อรับไฟล์แนบทั้ง PDF/Excel
+function sendEmailSystem($toEmail, $subject, $htmlBody, $attachments = [])
 {
     $mail = new PHPMailer(true);
 
     try {
-        // 1. ตั้งค่าเซิร์ฟเวอร์ SMTP ตามโค้ดใหม่
         $mail->isSMTP();
         $mail->SMTPAuth   = true;
         $mail->Host       = 'mailrelay.uc-workd.com';
@@ -22,25 +22,38 @@ function sendEmailSystem($toEmail, $subject, $htmlBody)
 
         $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
         $mail->CharSet    = 'UTF-8';
-        $mail->Encoding   = 'base64'; // เพิ่มตามโค้ดใหม่
-        $mail->SMTPDebug  = 0;        // เปลี่ยนเป็น 2 หากต้องการดู Log ทะลุทะลวง
+        $mail->Encoding   = 'base64';
+        $mail->SMTPDebug  = 0;
 
-        // ข้ามการตรวจสอบ SSL
-        $mail->SMTPOptions = array(
-            'ssl' => array(
-                'verify_peer' => false,
-                'verify_peer_name' => false,
+        $mail->SMTPOptions = [
+            'ssl' => [
+                'verify_peer'       => false,
+                'verify_peer_name'  => false,
                 'allow_self_signed' => true
-            )
-        );
+            ]
+        ];
 
-        // 2. ตั้งค่าผู้ส่งและผู้รับ
         $mail->setFrom('noreply@oap.go.th', 'กลุ่มเทคโนโลยีสารสนเทศ กองยุทธศาสตร์และแผนงาน สำนักงานปรมาณูเพื่อสันติ');
-
-        // รับค่า $toEmail มาจากระบบตอนที่มีการเรียกใช้ฟังก์ชัน
         $mail->addAddress($toEmail);
 
-        // 3. เนื้อหาอีเมล
+        // แนบไฟล์เอกสาร (รองรับทั้งไฟล์สร้างสดในหน่วยความจำ และไฟล์อัปโหลด)
+        if (!empty($attachments)) {
+            foreach ($attachments as $file) {
+                if (is_array($file) && isset($file['content'])) {
+                    $mail->addStringAttachment(
+                        $file['content'],
+                        $file['name'] ?? 'document.pdf',
+                        'base64',
+                        $file['mime'] ?? 'application/octet-stream'
+                    );
+                } elseif (is_array($file) && !empty($file['path']) && file_exists($file['path'])) {
+                    $mail->addAttachment($file['path'], $file['name'] ?? '');
+                } elseif (is_string($file) && file_exists($file)) {
+                    $mail->addAttachment($file);
+                }
+            }
+        }
+
         $mail->isHTML(true);
         $mail->Subject = $subject;
         $mail->Body    = $htmlBody;
@@ -49,8 +62,8 @@ function sendEmailSystem($toEmail, $subject, $htmlBody)
         $mail->send();
         return true;
     } catch (Exception $e) {
-        // หากต้องการดู Error ตอนทดสอบ ให้เอาคอมเมนต์บรรทัดล่างออก
-        echo "เกิดข้อผิดพลาดในการส่งอีเมล: {$mail->ErrorInfo}";
+        // บันทึกลง Log แทนการ echo เพื่อไม่ให้คำสั่ง header("Location: ...") พัง
+        error_log("Mailer Error ({$toEmail}): {$mail->ErrorInfo}");
         return false;
     }
 }

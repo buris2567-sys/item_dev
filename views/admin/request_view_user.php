@@ -1,22 +1,18 @@
 <?php
 if (!defined('APP_RUNNING')) exit('Forbidden');
 
-// ตรวจสอบสิทธิ์
 if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
     $_SESSION['error'] = 'เฉพาะผู้ดูแลระบบเท่านั้น';
     header("Location: index.php");
     exit;
 }
 
-// รับค่า ID ที่ส่งมาจาก URL
 $target_user_id = $_GET['id'] ?? null;
 if (!$target_user_id) {
     header("Location: index.php?page=request_register");
     exit;
 }
 
-
-// ดึงข้อมูลผู้ใช้งานที่ต้องการดูรายละเอียด
 $stmt = $pdo->prepare('
     SELECT u.*, d.department_name, sd.sub_department_name, et.type_name
     FROM users u
@@ -32,6 +28,8 @@ if (!$user) {
     echo "<div class='alert alert-danger m-4'>ไม่พบข้อมูลผู้ใช้งานนี้</div>";
     exit;
 }
+
+$statusVal = (int)($user['approve_user'] ?? 0);
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 pb-2" style="border-bottom: 2px solid #e9ecef;">
@@ -47,32 +45,31 @@ if (!$user) {
     <div class="col-lg-5">
         <div class="form-section h-100 bg-white shadow-sm p-4 rounded-4">
             <h5 class="fw-bold mb-3"><i class="bi bi-person-vcard text-primary me-2"></i> ข้อมูลส่วนตัวและบัญชี</h5>
-            
+
             <div class="mb-3">
                 <label class="form-label text-muted small fw-bold">ชื่อ-นามสกุล</label>
                 <input class="form-control bg-light fw-semibold text-dark" value="<?= htmlspecialchars($user['full_name'] ?? '-') ?>" readonly>
             </div>
-            
+
             <div class="mb-3">
                 <label class="form-label text-muted small fw-bold">ชื่อผู้ใช้งาน (Username)</label>
                 <input class="form-control bg-light fw-semibold text-dark" value="<?= htmlspecialchars($user['username'] ?? '-') ?>" readonly>
             </div>
-            
+
             <div class="mb-3">
                 <label class="form-label text-muted small fw-bold">อีเมล</label>
                 <input class="form-control bg-light fw-semibold text-dark" value="<?= htmlspecialchars($user['email'] ?? '-') ?>" readonly>
             </div>
-            
+
             <div class="mb-3">
                 <label class="form-label text-muted small fw-bold">เบอร์ติดต่อ</label>
                 <input class="form-control bg-light fw-semibold text-dark" value="<?= htmlspecialchars($user['phone_number'] ?? '-') ?>" readonly>
             </div>
-            
+
             <div class="mb-3">
                 <label class="form-label text-muted small fw-bold">วันที่สมัคร</label>
                 <input class="form-control bg-light fw-semibold text-dark" value="<?= date('d/m/Y H:i', strtotime($user['created_at'])) ?>" readonly>
             </div>
-            <!-- ตัดช่องรหัสผ่านออกไปทั้งหมด -->
         </div>
     </div>
 
@@ -80,7 +77,7 @@ if (!$user) {
     <div class="col-lg-7">
         <div class="form-section h-100 bg-white shadow-sm p-4 rounded-4">
             <h5 class="fw-bold mb-3"><i class="bi bi-briefcase text-warning me-2"></i> ตำแหน่งและหน่วยงาน</h5>
-            
+
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label text-muted small fw-bold">ประเภทบุคลากร</label>
@@ -98,12 +95,11 @@ if (!$user) {
                     <label class="form-label text-muted small fw-bold">กลุ่ม / ฝ่าย</label>
                     <input class="form-control bg-light fw-semibold text-dark" value="<?= htmlspecialchars($user['sub_department_name'] ?? '-') ?>" readonly>
                 </div>
-                
+
                 <div class="col-12 mt-4">
                     <label class="form-label text-muted small fw-bold">สถานะปัจจุบัน</label>
                     <div>
-                        <?php 
-                            $statusVal = (int)($user['approve_user'] ?? 0);
+                        <?php
                             if ($statusVal === 0) {
                                 echo '<span class="badge bg-warning text-dark px-3 py-2 fs-6">รอการพิจารณา</span>';
                             } elseif ($statusVal === 1) {
@@ -121,20 +117,92 @@ if (!$user) {
     <!-- ส่วนปุ่มจัดการ -->
     <div class="col-12 d-flex justify-content-end gap-2 pt-3">
         <a href="index.php?page=request_register" class="btn btn-light border px-4 py-2 fw-bold shadow-sm">ย้อนกลับ</a>
-        
-        <?php if ($statusVal === 0): // โชว์ปุ่มเฉพาะคนที่ยังรอพิจารณา ?>
-            <form action="actions/admin/user_approve.php" method="POST" class="d-inline" onsubmit="return confirm('ยืนยันการไม่อนุมัติ?');">
-                <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['user_id']) ?>">
-                <input type="hidden" name="action" value="reject">
-                <button type="submit" class="btn btn-danger px-4 py-2 fw-bold shadow-sm"><i class="bi bi-x-lg me-1"></i> ไม่อนุมัติ</button>
-            </form>
-            
-            <form action="actions/admin/user_approve.php" method="POST" class="d-inline" onsubmit="return confirm('ยืนยันการอนุมัติ?');">
-                <input type="hidden" name="user_id" value="<?= htmlspecialchars($user['user_id']) ?>">
-                <input type="hidden" name="action" value="approve">
-                <button type="submit" class="btn btn-success px-4 py-2 fw-bold shadow-sm"><i class="bi bi-check-lg me-1"></i> อนุมัติ</button>
-            </form>
+
+        <?php if ($statusVal === 0): ?>
+            <button type="button"
+                    class="btn btn-danger px-4 py-2 fw-bold shadow-sm"
+                    onclick="openUserConfirmModal('reject')">
+                <i class="bi bi-x-lg me-1"></i> ไม่อนุมัติ
+            </button>
+
+            <button type="button"
+                    class="btn btn-success px-4 py-2 fw-bold shadow-sm"
+                    onclick="openUserConfirmModal('approve')">
+                <i class="bi bi-check-lg me-1"></i> อนุมัติ
+            </button>
         <?php endif; ?>
     </div>
 </div>
 
+<?php if ($statusVal === 0): ?>
+<!-- Popup Modal ยืนยันการพิจารณาผู้ใช้งาน -->
+<div class="modal fade" id="confirmUserModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <form action="actions/admin/user_approve.php" method="POST" id="userApproveForm">
+                <input type="hidden" name="user_id" value="<?= (int)$user['user_id'] ?>">
+                <input type="hidden" name="action" id="modalUserAction" value="approve">
+
+                <div class="modal-body p-4 text-center">
+                    <div id="modalIconWrap" class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 68px; height: 68px;">
+                        <i id="modalIcon" class="bi fs-1"></i>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-2" id="modalTitle">ยืนยันการอนุมัติผู้ใช้งาน</h5>
+                    <p class="text-muted mb-3" id="modalDesc"></p>
+
+                    <div class="bg-light rounded-3 p-3 text-start small border">
+                        <div class="mb-1"><span class="text-muted">ชื่อ-นามสกุล:</span> <strong class="text-dark"><?= htmlspecialchars($user['full_name'] ?? '-') ?></strong></div>
+                        <div class="mb-1"><span class="text-muted">ชื่อบัญชี:</span> <strong class="text-dark"><?= htmlspecialchars($user['username'] ?? '-') ?></strong></div>
+                        <div><span class="text-muted">ส่งอีเมลแจ้งผลไปที่:</span> <strong class="text-primary"><?= htmlspecialchars($user['email'] ?? '-') ?></strong></div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-0 px-4 pb-4 pt-0 justify-content-center gap-2">
+                    <button type="button" class="btn btn-light border rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" id="modalSubmitBtn" class="btn rounded-pill px-4 fw-bold shadow-sm">ยืนยัน</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openUserConfirmModal(action) {
+    const actionInput = document.getElementById('modalUserAction');
+    const iconWrap    = document.getElementById('modalIconWrap');
+    const icon        = document.getElementById('modalIcon');
+    const title       = document.getElementById('modalTitle');
+    const desc        = document.getElementById('modalDesc');
+    const submitBtn   = document.getElementById('modalSubmitBtn');
+
+    actionInput.value = action;
+
+    if (action === 'approve') {
+        iconWrap.style.backgroundColor = '#d1e7dd';
+        iconWrap.style.color = '#198754';
+        icon.className = 'bi bi-person-check-fill fs-1';
+        title.textContent = 'ยืนยันการอนุมัติสิทธิ์ผู้ใช้งาน?';
+        desc.textContent = 'เมื่อยืนยันแล้ว ผู้ใช้จะสามารถเข้าสู่ระบบได้ทันที และระบบจะส่งอีเมลแจ้งผลโดยอัตโนมัติ';
+        submitBtn.className = 'btn btn-success rounded-pill px-4 fw-bold shadow-sm';
+        submitBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i> ยืนยันอนุมัติ';
+    } else {
+        iconWrap.style.backgroundColor = '#f8d7da';
+        iconWrap.style.color = '#dc3545';
+        icon.className = 'bi bi-person-x-fill fs-1';
+        title.textContent = 'ยืนยันการไม่อนุมัติผู้ใช้งาน?';
+        desc.textContent = 'บัญชีนี้จะถูกปฏิเสธการเข้าใช้งาน และระบบจะส่งอีเมลแจ้งผลการพิจารณาให้ผู้สมัครทราบ';
+        submitBtn.className = 'btn btn-danger rounded-pill px-4 fw-bold shadow-sm';
+        submitBtn.innerHTML = '<i class="bi bi-x-lg me-1"></i> ยืนยันไม่อนุมัติ';
+    }
+
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('confirmUserModal'));
+    modal.show();
+}
+
+document.getElementById('userApproveForm')?.addEventListener('submit', function () {
+    const btn = document.getElementById('modalSubmitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>กำลังบันทึกและส่งอีเมล...';
+});
+</script>
+<?php endif; ?>
