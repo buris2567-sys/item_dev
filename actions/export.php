@@ -33,7 +33,7 @@ if (!$request) {
     die("ไม่พบข้อมูลคำร้องนี้");
 }
 
-if (($_SESSION['role'] ?? '') !== 'Admin' && $request['user_id'] != $_SESSION['user_id']) {
+if (!isAdmin() && $request['user_id'] != $_SESSION['user_id']) {
     die("Access Denied: คุณไม่มีสิทธิ์ดาวน์โหลดเอกสารของบุคคลอื่น");
 }
 

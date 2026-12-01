@@ -3,7 +3,7 @@ session_start();
 require_once '../../config/db.php'; // ปรับ path ให้ตรงกับโครงสร้างของคุณ
 
 // ป้องกันไม่ให้คนที่ไม่ใช่ admin เข้าถึง API นี้
-if (!isset($_SESSION['user_id']) || strtolower($_SESSION['role']) !== 'admin') {
+if (!isset($_SESSION['user_id']) || !isAdmin()) {
     echo json_encode(['count' => 0, 'items' => []]);
     exit;
 }

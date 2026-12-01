@@ -24,7 +24,7 @@ $mpdf = new \Mpdf\Mpdf([
     // ... ค่าอื่นๆ คงเดิมทั้งหมด ...
 ]);
 // ตรวจสอบสิทธิ์การเข้าใช้งานเฉพาะ Admin
-if (!isset($_SESSION['user_id']) || strtolower($_SESSION['role'] ?? '') !== 'admin') {
+if (!isset($_SESSION['user_id']) || !isAdmin()) {
     die("Access Denied: เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดาวน์โหลดรายงานได้");
 }
 

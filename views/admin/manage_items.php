@@ -2,7 +2,7 @@
 // ตรวจสอบสิทธิ์การเข้าถึง และดึงข้อมูลจากฐานข้อมูล
 if (!defined('APP_RUNNING')) exit('Forbidden');
 
-if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
+if (!isset($_SESSION['user_id']) || !isAdmin()) {
     $_SESSION['error'] = 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถเข้าถึงหน้านี้ได้';
     header("Location: index.php");
     exit;

@@ -1,7 +1,7 @@
 <?php
 // ป้องกันการเข้าไฟล์โดยตรง และตรวจสอบสิทธิ์ Admin
 if (!defined('APP_RUNNING')) exit('Forbidden');
-if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') exit('Unauthorized');
+if (!isset($_SESSION['user_id']) || !isAdmin()) exit('Unauthorized');
 
 // ดึงข้อมูลคำขอทั้งหมดจากฐานข้อมูล
 $requests = $pdo->query("

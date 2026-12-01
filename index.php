@@ -42,7 +42,7 @@ $role = $_SESSION['role'] ?? 'User';
 // แยก Route ตามสิทธิ์ชัดเจน:
 // ตารางแจกจ่ายเส้นทาง (Front Controller Pattern)
 $routes = [];
-if ($role === 'Admin') {
+if (isAdmin()) {
     $routes = [
         'home'           => ['file' => 'views/admin/home.php', 'title' => 'หน้าหลักผู้ดูแลระบบ'],
         'profile'        => ['file' => 'profile.php', 'title' => 'แก้ไขข้อมูลส่วนตัว'],
@@ -79,7 +79,7 @@ if (array_key_exists($page, $routes)) {
             
             <!-- 🟢 3. ดึง Sidebar มาแสดงทางซ้าย อัตโนมัติตามสิทธิ์ (Role) -->
             <?php 
-            if ($role === 'Admin') {
+            if (isAdmin()) {
    
                 include 'includes/sidebar_admin.php';
             } else {

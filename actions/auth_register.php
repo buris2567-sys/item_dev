@@ -145,7 +145,7 @@ try {
         </div>
     </div>";
 
-    $stmtAdmins = $pdo->query("SELECT email FROM users WHERE role = 'Admin' AND approve_user = 1 AND email IS NOT NULL AND email != ''");
+    $stmtAdmins = $pdo->query("SELECT email FROM users WHERE role IN ('Admin', 'SuperAdmin') AND approve_user = 1 AND email IS NOT NULL AND email != ''");
     $adminEmails = $stmtAdmins->fetchAll(PDO::FETCH_COLUMN);
 
     foreach ($adminEmails as $adminEmail) {

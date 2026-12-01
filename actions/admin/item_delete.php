@@ -2,7 +2,7 @@
 session_start();
 require_once '../../config/db.php';
 
-if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
+if (!isset($_SESSION['user_id']) || !isAdmin()) {
     $_SESSION['error'] = 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถทำรายการนี้ได้';
     header("Location: ../../index.php?page=manage_items");
     exit;
