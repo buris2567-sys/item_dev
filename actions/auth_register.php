@@ -137,10 +137,7 @@ try {
                     <a href='{$approveDetailUrl}' style='display: inline-block; background-color: #111827; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 22px; border-radius: 8px; margin: 4px;'>ตรวจสอบและอนุมัติผู้ใช้นี้</a>
                     <a href='{$approveListUrl}' style='display: inline-block; background-color: #f3f4f6; color: #374151; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 8px; border: 1px solid #d1d5db; margin: 4px;'>ดูรายการรออนุมัติทั้งหมด</a>
                 </div>
-                <p style='font-size: 12px; color: #6b7280; border-top: 1px solid #eee; padding-top: 12px; margin-bottom: 0;'>
-                    หากปุ่มกดไม่ได้ สามารถเปิดลิงก์นี้โดยตรง:<br>
-                    <a href='{$approveDetailUrl}' style='color: #b45309;'>{$approveDetailUrl}</a>
-                </p>
+                
             </div>
         </div>
     </div>";

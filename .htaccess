@@ -1,0 +1,39 @@
+# ปิดการแสดงรายชื่อไฟล์ในโฟลเดอร์ และป้องกัน Apache จับคู่ชื่อไฟล์ชนกันเอง
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # 1. ลบเครื่องหมาย / ท้าย URL กรณีไม่ใช่โฟลเดอร์จริง (ป้องกัน Path ของ CSS/JS เพี้ยน)
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{THE_REQUEST} \s/+(.+?)/+[\s?]
+    RewriteRule ^ /%1 [R=302,L,NE]
+
+    # 2. ซ่อนคำว่า index.php บนแถบ URL (เช่น index.php?page=home -> ?page=home)
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s/+(.*?/)?index\.php[\s?] [NC]
+    RewriteRule ^ /%1 [R=302,L,NE]
+
+    # 3. เปลี่ยน URL ที่มี .php ให้ไร้ .php อัตโนมัติ (เฉพาะ GET และยกเว้นโฟลเดอร์ actions/)
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{REQUEST_URI} !/actions/ [NC]
+    RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
+    RewriteRule ^ /%1 [R=302,L,NE]
+
+    # 4. เชื่อม URL ที่ไม่มี .php กลับไปเรียกไฟล์ .php จริงหลังบ้านเงียบๆ
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^(.+?)/?$ $1.php [L,QSA]
+</IfModule>
+
+# 5. ความปลอดภัยเสริม: บล็อกคนนอกไม่ให้พิมพ์ URL ดาวน์โหลดไฟล์ฐานข้อมูลและไฟล์ตั้งค่าระบบ
+<FilesMatch "\.(sql|json|lock|md)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
