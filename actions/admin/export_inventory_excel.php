@@ -10,7 +10,7 @@ require_once '../../config/db.php';
 require_once '../../includes/inventory_report_helper.php';
 
 // ตรวจสอบสิทธิ์การเข้าใช้งานเฉพาะ Admin
-if (!isset($_SESSION['user_id']) || strtolower($_SESSION['role'] ?? '') !== 'admin') {
+if (!isset($_SESSION['user_id']) || !isAdmin()) {
     die("Access Denied: เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดาวน์โหลดรายงานได้");
 }
 

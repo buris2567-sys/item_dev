@@ -1,7 +1,7 @@
 <?php
 // ตรวจสอบความปลอดภัยและสิทธิ์ Admin
 if (!defined('APP_RUNNING')) exit('Forbidden');
-if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') exit('Unauthorized');
+if (!isset($_SESSION['user_id']) || !isAdmin()) exit('Unauthorized');
 
 // ดึงข้อมูลผ่าน Service Helper ส่วนกลาง
 require_once 'includes/inventory_report_helper.php';

@@ -3,6 +3,8 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+require_once __DIR__ . '/../includes/auth.php';
+
 $host = '127.0.0.1';  
 $db   = 'item_db';
 $user = 'root';

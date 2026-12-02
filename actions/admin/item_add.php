@@ -3,7 +3,7 @@ session_start();
 require_once '../../config/db.php';
 
 // 1. ตรวจสอบสิทธิ์ผู้ใช้งาน
-if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
+if (!isset($_SESSION['user_id']) || !isAdmin()) {
     die("เกิดข้อผิดพลาด: คุณไม่มีสิทธิ์ หรือ Session หมดอายุ กรุณาล็อกอินใหม่");
 }
 

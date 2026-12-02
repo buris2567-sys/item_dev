@@ -27,7 +27,7 @@ if (!$request) {
 }
 
 // ผู้ดูแลดูได้ทุกคำร้อง ส่วนผู้ใช้ทั่วไปดูได้เฉพาะคำร้องของตนเอง เช่นเดียวกับ export_pdf.php
-if (($_SESSION['role'] ?? '') !== 'Admin' && (int)$request['user_id'] !== (int)$_SESSION['user_id']) {
+if (!isAdmin() && (int)$request['user_id'] !== (int)$_SESSION['user_id']) {
     http_response_code(403);
     exit('Access Denied: คุณไม่มีสิทธิ์ดาวน์โหลดเอกสารนี้');
 }

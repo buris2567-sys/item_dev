@@ -1,7 +1,7 @@
 <?php
 if (!defined('APP_RUNNING')) exit('Forbidden');
 
-if (!isset($_SESSION['user_id']) || ($_SESSION['role'] ?? '') !== 'Admin') {
+if (!isset($_SESSION['user_id']) || !isAdmin()) {
     $_SESSION['error'] = 'เฉพาะผู้ดูแลระบบเท่านั้น';
     header("Location: index.php");
     exit;
@@ -30,6 +30,10 @@ if (!$user) {
 }
 
 $statusVal = (int)($user['approve_user'] ?? 0);
+$canPromoteToAdmin = isSuperAdmin() && strtolower((string)($user['role'] ?? 'User')) === 'user';
+if ($canPromoteToAdmin && empty($_SESSION['promote_admin_token'])) {
+    $_SESSION['promote_admin_token'] = bin2hex(random_bytes(32));
+}
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4 pb-2" style="border-bottom: 2px solid #e9ecef;">
@@ -118,6 +122,12 @@ $statusVal = (int)($user['approve_user'] ?? 0);
     <div class="col-12 d-flex justify-content-end gap-2 pt-3">
         <a href="index.php?page=request_register" class="btn btn-light border px-4 py-2 fw-bold shadow-sm">ย้อนกลับ</a>
 
+        <?php if ($canPromoteToAdmin): ?>
+            <button type="button" class="btn btn-primary px-4 py-2 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#promoteAdminModal">
+                <i class="bi bi-person-up me-1"></i> แต่งตั้งเป็น Admin
+            </button>
+        <?php endif; ?>
+
         <?php if ($statusVal === 0): ?>
             <button type="button"
                     class="btn btn-danger px-4 py-2 fw-bold shadow-sm"
@@ -203,6 +213,47 @@ document.getElementById('userApproveForm')?.addEventListener('submit', function 
     const btn = document.getElementById('modalSubmitBtn');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>กำลังบันทึกและส่งอีเมล...';
+});
+</script>
+<?php endif; ?>
+
+<?php if ($canPromoteToAdmin): ?>
+<!-- Modal ยืนยันการแต่งตั้งสิทธิ์ (แสดงเฉพาะ SuperAdmin) -->
+<div class="modal fade" id="promoteAdminModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <form action="actions/admin/user_promote_admin.php" method="POST" id="promoteAdminForm">
+                <input type="hidden" name="user_id" value="<?= (int)$user['user_id'] ?>">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['promote_admin_token'], ENT_QUOTES, 'UTF-8') ?>">
+
+                <div class="modal-body p-4 text-center">
+                    <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3 bg-primary bg-opacity-10 text-primary" style="width: 68px; height: 68px;">
+                        <i class="bi bi-person-up fs-1"></i>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-2">ยืนยันการแต่งตั้งเป็น Admin?</h5>
+                    <p class="text-muted mb-3">ผู้ใช้นี้จะได้รับสิทธิ์การใช้งานระดับผู้ดูแลระบบ และจะได้รับอีเมลแจ้งเตือน</p>
+
+                    <div class="bg-light rounded-3 p-3 text-start small border">
+                        <div class="mb-1"><span class="text-muted">ชื่อ-นามสกุล:</span> <strong class="text-dark"><?= htmlspecialchars($user['full_name'] ?? '-') ?></strong></div>
+                        <div class="mb-1"><span class="text-muted">ชื่อบัญชี:</span> <strong class="text-dark"><?= htmlspecialchars($user['username'] ?? '-') ?></strong></div>
+                        <div><span class="text-muted">อีเมล:</span> <strong class="text-primary"><?= htmlspecialchars($user['email'] ?? '-') ?></strong></div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-0 px-4 pb-4 pt-0 justify-content-center gap-2">
+                    <button type="button" class="btn btn-light border rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" id="promoteAdminSubmitBtn" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm"><i class="bi bi-person-up me-1"></i> ยืนยันการแต่งตั้ง</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('promoteAdminForm')?.addEventListener('submit', function () {
+    const button = document.getElementById('promoteAdminSubmitBtn');
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>กำลังบันทึกและส่งอีเมล...';
 });
 </script>
 <?php endif; ?>
