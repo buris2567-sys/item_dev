@@ -79,7 +79,7 @@ if (array_key_exists($page, $routes)) {
             
             <!-- 🟢 3. ดึง Sidebar มาแสดงทางซ้าย อัตโนมัติตามสิทธิ์ (Role) -->
             <?php 
-            if (isAdmin()) {
+           if (isAdmin()) {
    
                 include 'includes/sidebar_admin.php';
             } else {

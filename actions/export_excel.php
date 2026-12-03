@@ -17,6 +17,7 @@ if ($request_id <= 0) {
 }
 
 $currentRole = $_SESSION['role'] ?? '';
+
 $isAdminUser = function_exists('isAdmin')
     ? isAdmin()
     : in_array($currentRole, ['Admin', 'SuperAdmin'], true);
