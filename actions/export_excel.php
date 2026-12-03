@@ -17,7 +17,6 @@ if ($request_id <= 0) {
 }
 
 $currentRole = $_SESSION['role'] ?? '';
-
 $isAdminUser = function_exists('isAdmin')
     ? isAdmin()
     : in_array($currentRole, ['Admin', 'SuperAdmin'], true);
@@ -76,20 +75,12 @@ $reqYear      = (int)date('Y', $reqTimestamp) + 543;
 
 $useDateText = '-';
 if (!empty($req['use_date']) && strtotime($req['use_date']) !== false) {
-    $useTs       = strtotime($req['use_date']);$useDateText = date('d', $useTs) . ' ' . ($thaiMonthsFull[(int)date('n', $useTs)] ?? '') . ' ' . ((int)date('Y',$useTs) + 543);
+    $useTs       = strtotime($req['use_date']);
+    $useDateText = date('d', $useTs) . ' ' . ($thaiMonthsFull[(int)date('n', $useTs)] ?? '') . ' ' . ((int)date('Y', $useTs) + 543);
 }
 
-$esc = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
-// แปลงการขึ้นบรรทัดใหม่ให้อยู่ในเซลล์เดียวกันของ Excel ไม่แตกแถวใหม่
-$escMultilineExcel = static function ($v) use ($esc): string {
-    $text = trim((string)$v);
-    if ($text === '') {
-        return '-';
-    }
-    return str_replace(["\r\n", "\r", "\n"], '<br style="mso-data-placement:same-cell;">', $esc($text));
-};
-
-$requestNo  = $req['request_no'] ?: ('REQ-' .$request_id);
+$esc        = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$requestNo  = $req['request_no'] ?: ('REQ-' . $request_id);
 $phone      = !empty($req['phone_number']) ? $req['phone_number'] : ($req['user_phone'] ?: '-');
 $statusText = trim((string)($req['status'] ?? 'รออนุมัติ'));
 $isPending  = ($statusText === 'รออนุมัติ' || strtolower($statusText) === 'pending');
@@ -105,10 +96,14 @@ if ($statusText === 'อนุมัติ') {
     $statusBg = '#fef3c7'; $statusColor = '#92400e';
 }
 
-// ดึงหมายเหตุผู้เบิก และความคิดเห็นของเจ้าหน้าที่แยกกันชัดเจน
-$userNoteRaw  =$req['user_note'] ?? '';
-$adminNoteRaw =$req['admin_note'] ?? $req['admin_comment'] ?? $req['comment'] ?? '';
+// รวมหมายเหตุ (ถ้ามีทั้งฝั่งผู้เบิกและแอดมิน)
+$notes = array_filter([
+    trim((string)($req['user_note'] ?? '')),
+    trim((string)($req['admin_note'] ?? ''))
+], static fn($v) => $v !== '');
+$remarkText = !empty($notes) ? implode(' / ', $notes) : '';
 
+// คำนวณยอดรวมและสร้างแถวตาราง (อย่างน้อย 8 แถวเพื่อให้ฟอร์มดูสมดุลเวลาพิมพ์)
 $totalRequested = 0;
 $totalApproved  = 0;
 $hasApprovedVal = false;
@@ -119,12 +114,13 @@ while (ob_get_level() > 0) {
     ob_end_clean();
 }
 
-$safeFileName = preg_replace('/[^A-Za-z0-9_\-]/', '_',$requestNo);
+$safeFileName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $requestNo);
 header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
 header('Content-Disposition: attachment; filename="Requisition_' . $safeFileName . '.xls"');
 header('Cache-Control: max-age=0');
 header('Pragma: public');
 
+// ส่ง UTF-8 BOM ป้องกันภาษาไทยเพี้ยนเมื่อเปิดใน Microsoft Excel
 echo "\xEF\xBB\xBF";
 ?>
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
@@ -213,6 +209,12 @@ echo "\xEF\xBB\xBF";
             vertical-align: middle;
             height: 28px;
         }
+        .text-fmt {
+            mso-number-format: "\@";
+        }
+        .num-fmt {
+            mso-number-format: "\#\,\#\#0";
+        }
         .th-cell {
             background-color: #2c3e50;
             color: #ffffff;
@@ -228,6 +230,21 @@ echo "\xEF\xBB\xBF";
             height: 28px;
             padding: 2px 6px;
         }
+        .zebra {
+            background-color: #f8fafc;
+        }
+        .total-cell {
+            background-color: #e9eef5;
+            color: #1f3864;
+            font-weight: bold;
+            border-top: 1pt solid #2c3e50;
+            border-left: 1pt solid #2c3e50;
+            border-right: 1pt solid #2c3e50;
+            border-bottom: 2.25pt double #2c3e50;
+            vertical-align: middle;
+            height: 32px;
+            padding: 2px 6px;
+        }
         .sign-cell {
             font-size: 14pt;
             text-align: center;
@@ -239,6 +256,7 @@ echo "\xEF\xBB\xBF";
 <body>
 
 <table>
+    <!-- โครงสร้างกริดย่อย 10 คอลัมน์ (A-J) เพื่อให้หัวเอกสารและตารางตรงแนวกันพอดี A4 -->
     <colgroup>
         <col style="width: 52px;">  <!-- A -->
         <col style="width: 92px;">  <!-- B -->
@@ -254,7 +272,7 @@ echo "\xEF\xBB\xBF";
 
     <!-- แถบหัวหน่วยงาน -->
     <tr>
-        <td colspan="10" class="banner">สำนักงานปรมาณูเพื่อสันติ (ปส.)</td>
+        <td colspan="10" class="banner">สำนักงานปรมาณูเพื่อสันติ (ปส.) </td>
     </tr>
 
     <!-- ชื่อแบบฟอร์ม -->
@@ -268,11 +286,11 @@ echo "\xEF\xBB\xBF";
     <tr>
         <td colspan="2"></td>
         <td class="label-right">วันที่</td>
-        <td class="val-center-dotted" style="mso-number-format: '\@';"><?= $esc($reqDay) ?></td>
+        <td class="val-center-dotted text-fmt"><?= $esc($reqDay) ?></td>
         <td class="label-right">เดือน</td>
         <td colspan="2" class="val-center-dotted"><?= $esc($reqMonth) ?></td>
         <td class="label-right">พ.ศ.</td>
-        <td class="val-center-dotted" style="mso-number-format: '\@';"><?= $esc($reqYear) ?></td>
+        <td class="val-center-dotted text-fmt"><?= $esc($reqYear) ?></td>
         <td></td>
     </tr>
 
@@ -289,7 +307,7 @@ echo "\xEF\xBB\xBF";
     <!-- เลขที่คำขอ + สถานะ -->
     <tr>
         <td colspan="2" class="label">เลขที่คำขอ:</td>
-        <td colspan="4" class="val-dotted" style="font-weight: bold; color: #1f3864; mso-number-format: '\@';"><?= $esc($requestNo) ?></td>
+        <td colspan="4" class="val-dotted text-fmt" style="font-weight: bold; color: #1f3864;"><?= $esc($requestNo) ?></td>
         <td class="label-right">สถานะ:</td>
         <td colspan="3" class="val-center-dotted" style="font-weight: bold; background-color: <?= $statusBg ?>; color: <?= $statusColor ?>;">
             <?= $esc($statusText) ?>
@@ -307,7 +325,7 @@ echo "\xEF\xBB\xBF";
         <td colspan="2" class="label">ใช้ในวันที่:</td>
         <td colspan="4" class="val-dotted"><?= $esc($useDateText) ?></td>
         <td class="label-right">โทร:</td>
-        <td colspan="3" class="val-dotted" style="mso-number-format: '\@';"><?= $esc($phone) ?></td>
+        <td colspan="3" class="val-dotted "><?= $esc($phone) ?></td>
     </tr>
 
     <!-- ประเภทของงาน -->
@@ -334,14 +352,6 @@ echo "\xEF\xBB\xBF";
         <td colspan="7" class="val-dotted"><?= $esc($req['purpose'] ?: '-') ?></td>
     </tr>
 
-      <!-- หมายเหตุ (ผู้ขอเบิก) -->
-    <tr>
-        <td colspan="2" class="label" style="vertical-align: top; padding-top: 4px;">หมายเหตุ:</td>
-        <td colspan="8" class="val-dotted" style="white-space: normal; word-wrap: break-word;">
-            <?= $escMultilineExcel($userNoteRaw) ?>
-        </td>
-    </tr>
-
     <tr><td colspan="10" style="height: 14px;"></td></tr>
 
     <!-- หัวตารางรายการสิ่งของ -->
@@ -355,19 +365,21 @@ echo "\xEF\xBB\xBF";
     <!-- แถวรายการสิ่งของ -->
     <?php for ($i = 0; $i < $minRows; $i++):
         $bgStyle = ($i % 2 === 1) ? 'background-color: #f8fafc;' : 'background-color: #ffffff;';
-        if (isset($items[$i])):$item   = $items[$i];
+        if (isset($items[$i])):
+            $item   = $items[$i];
             $reqQty = (int)($item['requested_qty'] ?? 0);
-            $totalRequested +=$reqQty;
+            $totalRequested += $reqQty;
 
-            $appQtyRaw =$item['approved_qty'] ?? null;
-            if (!$isPending && $appQtyRaw !== null &&$appQtyRaw !== '') {
+            $appQtyRaw = $item['approved_qty'] ?? null;
+            if (!$isPending && $appQtyRaw !== null && $appQtyRaw !== '') {
                 $appQtyVal      = (int)$appQtyRaw;
-                $totalApproved +=$appQtyVal;
+                $totalApproved += $appQtyVal;
                 $hasApprovedVal = true;
-                $appDisplay     =$appQtyVal;
+                $appDisplay     = $appQtyVal;
                 $appNumStyle    = "mso-number-format: '\#\,\#\#0';";
             } else {
-                $appDisplay  = '-';$appNumStyle = '';
+                $appDisplay  = '-';
+                $appNumStyle = '';
             }
     ?>
     <tr>
@@ -398,18 +410,6 @@ echo "\xEF\xBB\xBF";
         </td>
     </tr>
 
-    <tr><td colspan="10" style="height: 12px;"></td></tr>
-
-  
-
-    <!-- ความคิดเห็นของเจ้าหน้าที่ -->
-    <tr>
-        <td colspan="3" class="label" style="vertical-align: top; padding-top: 4px;">ความคิดเห็นของเจ้าหน้าที่:</td>
-        <td colspan="7" class="val-dotted" style="white-space: normal; word-wrap: break-word;">
-            <?= $escMultilineExcel($adminNoteRaw) ?>
-        </td>
-    </tr>
-
     <tr><td colspan="10" style="height: 22px;"></td></tr>
 
     <!-- ส่วนลงชื่อ -->
@@ -423,7 +423,7 @@ echo "\xEF\xBB\xBF";
     </tr>
     <tr>
         <td colspan="5" class="sign-cell">ตำแหน่ง <?= $esc($req['position'] ?: '....................................................') ?></td>
-        <td colspan="5" class="sign-cell">ตำแหน่ง หัวหน้ากลุ่มส่งเสริมฝึกอบรมฯ</td>
+        <td colspan="5" class="sign-cell">ตำแหน่ง หัวหน้ากลุ่มส่งเสริมฝึกอบรมฯ </td>
     </tr>
     <tr>
         <td colspan="5" class="sign-cell">วันที่ ........../........../..........</td>
