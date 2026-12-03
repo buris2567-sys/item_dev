@@ -1,37 +1,42 @@
 <?php
-session_start();
-require_once '../../config/db.php'; // ปรับ path ให้ตรงกับโครงสร้างของคุณ
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/../../config/db.php';
 
-// ป้องกันไม่ให้คนที่ไม่ใช่ admin เข้าถึง API นี้
+header('Content-Type: application/json; charset=UTF-8');
+
 if (!isset($_SESSION['user_id']) || !isAdmin()) {
-    echo json_encode(['count' => 0, 'items' => []]);
+    echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);
     exit;
 }
 
 try {
-    // 1. นับจำนวนคำขอทั้งหมดที่ยัง "รออนุมัติ"
-    $stmtCount = $pdo->prepare("SELECT COUNT(*) FROM requests WHERE status = 'รออนุมัติ'");
-    $stmtCount->execute();
-    $count = $stmtCount->fetchColumn();
+    // 1. นับจำนวนผู้ใช้งานใหม่ที่รออนุมัติ (approve_user = 0)
+    $stmtUser = $pdo->query("SELECT COUNT(*) FROM users WHERE approve_user = 0");
+    $userCount = (int)$stmtUser->fetchColumn();
 
-    // 2. ดึงข้อมูลรายการล่าสุด 5 รายการมาแสดงใน Dropdown กระดิ่ง
-    $stmtList = $pdo->prepare("
-        SELECT request_no, use_date 
-        FROM requests 
-        WHERE status = 'รออนุมัติ' 
-        ORDER BY request_id DESC 
+    // 2. นับจำนวนคำขอเบิกที่รออนุมัติ
+    $stmtReqCount = $pdo->query("SELECT COUNT(*) FROM requests WHERE status IN ('รออนุมัติ', 'Pending')");
+    $reqCount = (int)$stmtReqCount->fetchColumn();
+
+    // 3. ดึงรายการคำขอเบิกล่าสุด 5 รายการ (เผื่อใช้กับกระดิ่งแจ้งเตือน)
+    $stmtItems = $pdo->query("
+        SELECT request_id, request_no, use_date
+        FROM requests
+        WHERE status IN ('รออนุมัติ', 'Pending')
+        ORDER BY request_date DESC
         LIMIT 5
     ");
-    $stmtList->execute();
-    $items = $stmtList->fetchAll(PDO::FETCH_ASSOC);
+    $items = $stmtItems->fetchAll(PDO::FETCH_ASSOC);
 
-    // ส่งข้อมูลกลับไปเป็นรูปแบบ JSON ให้ JavaScript ใช้งาน
     echo json_encode([
-        'status' => 'success',
-        'count' => (int)$count,
-        'items' => $items
+        'status'     => 'success',
+        'user_count' => $userCount,
+        'req_count'  => $reqCount,
+        'count'      => $userCount + $reqCount,
+        'items'      => $items
     ]);
-} catch (Exception $e) {
-    echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+} catch (Throwable $e) {
+    echo json_encode(['status' => 'error', 'message' => 'DB Error']);
 }
-?>

@@ -113,10 +113,10 @@ $currentUser = $stmt->fetch();
 
         <!-- เมนู 1 -->
         <div class="col-sm-6 col-lg-4">
-            <a href="#" class="text-decoration-none">
+            <a href="index.php?page=request_register" class="text-decoration-none">
                 <div class="card border border-light rounded-4 h-100 text-center p-4 hover-shadow transition-all bg-white shadow-sm">
                    <!-- ป้ายตัวเลขแจ้งเตือน -->
-                <span id="card-noti-badge" shadow-sm d-none class="badge bg-danger position-absolute top-0 end-0 mt-3 me-3 rounded-pill px-1     ">0</span>
+               <span id="card-user-badge" class="badge bg-danger position-absolute top-0 end-0 mt-3 me-3 rounded-pill px-2 shadow-sm d-none">0</span>
 
                     <div class="d-flex justify-content-center mb-3">
                         <div class="bg-primary bg-opacity-10 rounded-circle d-flex justify-content-center align-items-center" style="width: 70px; height: 70px;">
@@ -134,7 +134,7 @@ $currentUser = $stmt->fetch();
             <a href="index.php?page=request_list" class="text-decoration-none">
                 <div class="card border border-light rounded-4 h-100 text-center p-4 hover-shadow transition-all bg-white shadow-sm">
                     <!-- ป้ายตัวเลขแจ้งเตือน -->
-                    <span id="card-noti-badge" shadow-sm d-none class="badge bg-danger position-absolute top-0 end-0 mt-3 me-3 rounded-pill px-1     ">0</span>
+                  <span id="card-req-badge" class="badge bg-danger position-absolute top-0 end-0 mt-3 me-3 rounded-pill px-2 shadow-sm d-none">0</span>
 
 
                     <!-- <span id="card-noti-badge" class="badge bg-danger shadow-sm d-none" style="font-size: 0.75rem;">0</span> -->

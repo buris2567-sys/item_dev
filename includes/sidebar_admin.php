@@ -68,11 +68,11 @@ $currentPage = $_GET['page'] ?? 'home';
         <a href="index.php?page=home" class="sidebar-link mb-2 <?= $currentPage === 'home' ? 'active' : '' ?>">
             <i class="bi bi-house-door me-3"></i> หน้าหลัก
         </a>
-        <a href="index.php?page=request_register" class="sidebar-link mb-2 <?= ($currentPage === 'request_register' || $currentPage === 'request_view_user') ? 'active' : '' ?>">
+       <a href="index.php?page=request_register" class="sidebar-link mb-2 <?= ($currentPage === 'request_register' || $currentPage === 'request_view_user') ? 'active' : '' ?>">
             <div class="d-flex align-items-center w-100">
                 <i class="bi bi-people me-3"></i> 
                 <span>รายการบัญชีผู้ใช้</span> 
-                <span id="sidebar-noti-badge" class="badge bg-danger rounded-pill ms-auto shadow-sm d-none" style="font-size: 0.7rem;">0</span>
+                <span id="sidebar-user-badge" class="badge bg-danger rounded-pill ms-auto shadow-sm d-none" style="font-size: 0.7rem;">0</span>
             </div>
         </a>
         
@@ -80,8 +80,7 @@ $currentPage = $_GET['page'] ?? 'home';
             <div class="d-flex align-items-center w-100">
                 <i class="bi bi-list-ul me-3"></i>
                 <span>รายการคำขอ</span>
-                <!-- ใช้ Bootstrap Classes ตกแต่งให้เป็นป้ายสีแดง ชิดขวา และซ่อนไว้ก่อน -->
-                <span id="sidebar-noti-badge" class="badge bg-danger rounded-pill ms-auto shadow-sm d-none" style="font-size: 0.7rem;">0</span>
+                <span id="sidebar-req-badge" class="badge bg-danger rounded-pill ms-auto shadow-sm d-none" style="font-size: 0.7rem;">0</span>
             </div>
         </a>
 
@@ -107,3 +106,4 @@ $currentPage = $_GET['page'] ?? 'home';
     </div>
 </div>
 
+<script src="assets/js/admin_notification.js?v=2"></script>

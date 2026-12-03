@@ -1,92 +1,86 @@
-let previousNotiCount = 0; // จำตัวเลขรอบก่อนหน้าเพื่อใช้กับ SweetAlert2
+let prevUserCount = null;
+let prevReqCount  = null;
+
+// ฟังก์ชันกลางสำหรับอัปเดตตัวเลขและซ่อน/แสดงป้าย
+function setBadge(id, count, suffix = '') {
+    const el = document.getElementById(id);
+    if (!el) return;
+
+    if (count > 0) {
+        const text = count > 99 ? '99+' : count;
+        el.innerText = suffix ? `${text} ${suffix}` : text;
+        el.classList.remove('d-none');
+    } else {
+        el.classList.add('d-none');
+    }
+}
 
 function fetchAdminNotifications() {
     fetch('actions/admin/get_notifications.php')
-        .then(response => response.json())
+        .then(res => res.json())
         .then(data => {
             if (data.status !== 'success') return;
 
-            // ดึง ID ของจุดต่างๆ บนหน้าจอ
-            const navBadge = document.getElementById('nav-noti-badge');
-            const cardBadge = document.getElementById('card-noti-badge');
-            const notiList = document.getElementById('nav-noti-list');
-            
-            // 🟢 เพิ่มตัวนี้เข้าไป เพื่ออ้างอิงถึงป้ายบน Sidebar
-            const sidebarBadge = document.getElementById('sidebar-noti-badge');
+            const userCount  = parseInt(data.user_count) || 0;
+            const reqCount   = parseInt(data.req_count) || 0;
+            const totalCount = userCount + reqCount;
 
-            if (data.count > 0) {
-                // 1. อัปเดตตัวเลขแจ้งเตือนบน Navbar
-                if (navBadge) {
-                    navBadge.innerText = data.count > 99 ? '99+' : data.count;
-                    navBadge.classList.remove('d-none');
-                }
-                
-                // 2. อัปเดตตัวเลขแจ้งเตือนบนการ์ดเมนู
-                if (cardBadge) {
-                    cardBadge.innerText = data.count + ' รายการใหม่';
-                    cardBadge.classList.remove('d-none');
-                }
+            // 1. อัปเดตป้ายฝั่ง "อนุมัติลงทะเบียนผู้ใช้"
+            setBadge('sidebar-user-badge', userCount);
+            setBadge('card-user-badge', userCount, 'รายการใหม่');
 
-                // 3. 🟢 อัปเดตตัวเลขแจ้งเตือนบน Sidebar
-                if (sidebarBadge) {
-                    sidebarBadge.innerText = data.count > 99 ? '99+' : data.count;
-                    sidebarBadge.classList.remove('d-none');
-                }
+            // 2. อัปเดตป้ายฝั่ง "อนุมัติคำขอเบิก"
+            setBadge('sidebar-req-badge', reqCount);
+            setBadge('card-req-badge', reqCount, 'รายการใหม่');
 
-                // 4. แจ้งเตือนเด้งมุมจอ (SweetAlert2) เมื่อมีคำขอเข้ามาใหม่
-                if (data.count > previousNotiCount && previousNotiCount !== 0) {
-                    let newItems = data.count - previousNotiCount; 
-                    const Toast = Swal.mixin({
-                        toast: true,
-                        position: "top-end",
-                        showConfirmButton: false,
-                        timer: 4000,
-                        timerProgressBar: true
+            // 3. อัปเดตกระดิ่งรวมบน Navbar (ถ้ามี)
+            setBadge('nav-noti-badge', totalCount);
+
+            // 4. แจ้งเตือนมุมจอเมื่อมีรายการเข้ามาเพิ่มระหว่างเปิดหน้าเว็บค้างไว้
+            if (typeof Swal !== 'undefined') {
+                if (prevReqCount !== null && reqCount > prevReqCount) {
+                    Swal.fire({
+                        toast: true, position: 'top-end', icon: 'info',
+                        title: `มีคำขอเบิกพัสดุใหม่ ${reqCount - prevReqCount} รายการ!`,
+                        showConfirmButton: false, timer: 4000, timerProgressBar: true
                     });
-                    Toast.fire({
-                        icon: "info",
-                        title: `มีคำขอเบิกพัสดุใหม่ ${newItems} รายการ!`
+                } else if (prevUserCount !== null && userCount > prevUserCount) {
+                    Swal.fire({
+                        toast: true, position: 'top-end', icon: 'info',
+                        title: `มีผู้ลงทะเบียนรออนุมัติใหม่ ${userCount - prevUserCount} คน!`,
+                        showConfirmButton: false, timer: 4000, timerProgressBar: true
                     });
-                }
-
-                // 5. วาดรายการคำขอใหม่ลงใน Dropdown ของกระดิ่ง
-                if (notiList) {
-                    document.querySelectorAll('.noti-item').forEach(el => el.remove());
-                    let htmlString = '';
-                    data.items.forEach(item => {
-                        htmlString += `
-                            <li class="noti-item">
-                                <a class="dropdown-item py-2 border-bottom" href="index.php?page=approve_requests">
-                                    <div class="d-flex justify-content-between">
-                                        <span class="fw-bold text-dark small"><i class="bi bi-file-earmark-text text-warning me-1"></i> ${item.request_no}</span>
-                                    </div>
-                                    <div class="text-muted" style="font-size: 0.7rem;">ใช้วันที่: ${item.use_date}</div>
-                                </a>
-                            </li>
-                        `;
-                    });
-                    const header = notiList.querySelector('.dropdown-header').parentElement;
-                    header.insertAdjacentHTML('afterend', htmlString);
-                }
-            } else {
-                // ถ้าไม่มีรายการใหม่ ให้ซ่อนป้ายแดงทั้งหมด
-                if (navBadge) navBadge.classList.add('d-none');
-                if (cardBadge) cardBadge.classList.add('d-none');
-                if (sidebarBadge) sidebarBadge.classList.add('d-none'); // 🟢 ซ่อนป้าย Sidebar
-                
-                if (notiList) {
-                    document.querySelectorAll('.noti-item').forEach(el => el.remove());
-                    const header = notiList.querySelector('.dropdown-header').parentElement;
-                    header.insertAdjacentHTML('afterend', '<li class="noti-item"><span class="dropdown-item text-muted small text-center py-3">ไม่มีรายการใหม่</span></li>');
                 }
             }
-            
-            previousNotiCount = data.count; // อัปเดตค่าไว้เช็ครอบถัดไป
+
+            // 5. อัปเดตรายการใน Dropdown กระดิ่ง (ถ้าวางโค้ดกระดิ่งไว้บนหน้าเว็บ)
+            const notiList = document.getElementById('nav-noti-list');
+            const headerEl = notiList?.querySelector('.dropdown-header')?.parentElement;
+            if (notiList && headerEl) {
+                notiList.querySelectorAll('.noti-item').forEach(el => el.remove());
+                if (reqCount > 0 && Array.isArray(data.items)) {
+                    let html = '';
+                    data.items.forEach(item => {
+                        html += `
+                            <li class="noti-item">
+                                <a class="dropdown-item py-2 border-bottom" href="index.php?page=request_view&id=${item.request_id}">
+                                    <div class="fw-bold text-dark small"><i class="bi bi-file-earmark-text text-warning me-1"></i> ${item.request_no}</div>
+                                    <div class="text-muted" style="font-size: 0.7rem;">ใช้วันที่: ${item.use_date}</div>
+                                </a>
+                            </li>`;
+                    });
+                    headerEl.insertAdjacentHTML('afterend', html);
+                } else {
+                    headerEl.insertAdjacentHTML('afterend', '<li class="noti-item"><span class="dropdown-item text-muted small text-center py-3">ไม่มีรายการใหม่</span></li>');
+                }
+            }
+
+            prevUserCount = userCount;
+            prevReqCount  = reqCount;
         })
-        .catch(error => console.error('Error fetching notifications:', error));
+        .catch(err => console.error('Notification error:', err));
 }
 
-// โหลดครั้งแรก และตั้งเวลาเช็คทุกๆ 30 วินาที
 document.addEventListener('DOMContentLoaded', () => {
     fetchAdminNotifications();
     setInterval(fetchAdminNotifications, 30000);
