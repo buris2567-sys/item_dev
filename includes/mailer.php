@@ -53,7 +53,7 @@ function sendEmailSystem($toEmail, $subject, $htmlBody, $attachments = [])
                 }
             }
         }
-
+// ส่งเมลแบบ html รองรับแอปเมลรุ่นใหม่
         $mail->isHTML(true);
         $mail->Subject = $subject;
         $mail->Body    = $htmlBody;
@@ -105,3 +105,4 @@ function sendEmailSystem($toEmail, $subject, $htmlBody, $attachments = [])
 //                                         ';
 // $mail->AltBody = 'Plain-text fallback body';
 // $mail->send();
+

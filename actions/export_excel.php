@@ -1,120 +1,435 @@
 <?php
-// Excel export for an individual request. Kept beside export_pdf.php intentionally.
-session_start();
-require_once '../config/db.php';
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/../config/db.php';
 
+// 1. ตรวจสอบการล็อกอินและสิทธิ์การใช้งาน
 if (!isset($_SESSION['user_id'])) {
     http_response_code(403);
-    exit('Access Denied: กรุณาเข้าสู่ระบบ');
+    exit('Access Denied: กรุณาเข้าสู่ระบบก่อนดาวน์โหลดเอกสาร');
 }
 
-$requestId = (int)($_GET['id'] ?? 0);
-if ($requestId <= 0) {
+$request_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+if ($request_id <= 0) {
     http_response_code(400);
-    exit('ไม่พบรหัสคำร้อง');
+    exit('ไม่พบรหัสคำขอเบิกที่ต้องการส่งออก');
 }
 
-$requestStmt = $pdo->prepare("SELECT r.*, u.full_name, u.phone_number
+$currentRole = $_SESSION['role'] ?? '';
+$isAdminUser = function_exists('isAdmin')
+    ? isAdmin()
+    : in_array($currentRole, ['Admin', 'SuperAdmin'], true);
+
+// 2. ดึงข้อมูลหัวใบเบิกพร้อมข้อมูลผู้เบิกและหน่วยงาน
+$stmt = $pdo->prepare("
+    SELECT r.*,
+           u.full_name,
+           u.phone_number AS user_phone,
+           u.position,
+           d.department_name,
+           sd.sub_department_name
     FROM requests r
-    LEFT JOIN users u ON u.user_id = r.user_id
-    WHERE r.request_id = ?");
-$requestStmt->execute([$requestId]);
-$request = $requestStmt->fetch(PDO::FETCH_ASSOC);
+    LEFT JOIN users u ON r.user_id = u.user_id
+    LEFT JOIN departments d ON u.department_id = d.department_id
+    LEFT JOIN sub_departments sd ON u.sub_department_id = sd.sub_department_id
+    WHERE r.request_id = ?
+    LIMIT 1
+");
+$stmt->execute([$request_id]);
+$req = $stmt->fetch(PDO::FETCH_ASSOC);
 
-if (!$request) {
+if (!$req) {
     http_response_code(404);
-    exit('ไม่พบข้อมูลคำร้องนี้');
+    exit('ไม่พบข้อมูลคำขอเบิกในระบบ');
 }
 
-// ผู้ดูแลดูได้ทุกคำร้อง ส่วนผู้ใช้ทั่วไปดูได้เฉพาะคำร้องของตนเอง เช่นเดียวกับ export_pdf.php
-if (!isAdmin() && (int)$request['user_id'] !== (int)$_SESSION['user_id']) {
+// ป้องกัน User ทั่วไปแอบเปลี่ยนเลข id บน URL ไปโหลดใบเบิกของคนอื่น
+if (!$isAdminUser && (int)$req['user_id'] !== (int)$_SESSION['user_id']) {
     http_response_code(403);
-    exit('Access Denied: คุณไม่มีสิทธิ์ดาวน์โหลดเอกสารนี้');
+    exit('Access Denied: คุณไม่มีสิทธิ์ดาวน์โหลดคำขอเบิกนี้');
 }
 
-$itemStmt = $pdo->prepare("SELECT ri.requested_qty, ri.approved_qty, ri.item_status,
-        i.item_code, i.name AS item_name, c.name AS category_name
+// 3. ดึงรายการสิ่งของในใบเบิก
+$stmtItems = $pdo->prepare("
+    SELECT ri.*, i.item_code, i.name AS item_name
     FROM request_items ri
-    LEFT JOIN items i ON i.id = ri.item_id
-    LEFT JOIN categories c ON c.category_id = i.category_id
+    LEFT JOIN items i ON ri.item_id = i.id
     WHERE ri.request_id = ?
-    ORDER BY ri.request_item_id");
-$itemStmt->execute([$requestId]);
-$items = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+    ORDER BY ri.request_item_id ASC
+");
+$stmtItems->execute([$request_id]);
+$items = $stmtItems->fetchAll(PDO::FETCH_ASSOC);
 
-$thaiMonths = [1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน', 5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม', 9 => 'กันยายน', 10 => 'ตุลาคม', 11 => 'พฤศจิกายน', 12 => 'ธันวาคม'];
-$thaiDate = static function (?string $date) use ($thaiMonths): string {
-    if (!$date || strtotime($date) === false) return '-';
-    $timestamp = strtotime($date);
-    return date('d', $timestamp) . ' ' . $thaiMonths[(int)date('n', $timestamp)] . ' ' . ((int)date('Y', $timestamp) + 543);
-};
-$escape = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
-$generatedAt = date('d/m/') . (date('Y') + 543) . ' เวลา ' . date('H:i') . ' น.';
-$fileName = 'request_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $request['request_no']) . '.xls';
+// 4. ฟังก์ชันช่วยแปลงวันที่เป็นภาษาไทย (พ.ศ.)
+$thaiMonthsFull = [
+    1 => 'มกราคม', 2 => 'กุมภาพันธ์', 3 => 'มีนาคม', 4 => 'เมษายน',
+    5 => 'พฤษภาคม', 6 => 'มิถุนายน', 7 => 'กรกฎาคม', 8 => 'สิงหาคม',
+    9 => 'กันยายน', 10 => 'ตุลาคม', 11 => 'พฤศจิกายน', 12 => 'ธันวาคม'
+];
 
+$reqTimestamp = !empty($req['request_date']) ? strtotime($req['request_date']) : time();
+$reqDay       = date('d', $reqTimestamp);
+$reqMonth     = $thaiMonthsFull[(int)date('n', $reqTimestamp)] ?? '';
+$reqYear      = (int)date('Y', $reqTimestamp) + 543;
+
+$useDateText = '-';
+if (!empty($req['use_date']) && strtotime($req['use_date']) !== false) {
+    $useTs       = strtotime($req['use_date']);
+    $useDateText = date('d', $useTs) . ' ' . ($thaiMonthsFull[(int)date('n', $useTs)] ?? '') . ' ' . ((int)date('Y', $useTs) + 543);
+}
+
+$esc        = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$requestNo  = $req['request_no'] ?: ('REQ-' . $request_id);
+$phone      = !empty($req['phone_number']) ? $req['phone_number'] : ($req['user_phone'] ?: '-');
+$statusText = trim((string)($req['status'] ?? 'รออนุมัติ'));
+$isPending  = ($statusText === 'รออนุมัติ' || strtolower($statusText) === 'pending');
+
+// กำหนดสีป้ายสถานะ
+if ($statusText === 'อนุมัติ') {
+    $statusBg = '#dcfce7'; $statusColor = '#166534';
+} elseif (strpos($statusText, 'อนุมัติบางส่วน') !== false) {
+    $statusBg = '#dbeafe'; $statusColor = '#1e40af';
+} elseif (strpos($statusText, 'ไม่อนุมัติ') !== false) {
+    $statusBg = '#fee2e2'; $statusColor = '#991b1b';
+} else {
+    $statusBg = '#fef3c7'; $statusColor = '#92400e';
+}
+
+// รวมหมายเหตุ (ถ้ามีทั้งฝั่งผู้เบิกและแอดมิน)
+$notes = array_filter([
+    trim((string)($req['user_note'] ?? '')),
+    trim((string)($req['admin_note'] ?? ''))
+], static fn($v) => $v !== '');
+$remarkText = !empty($notes) ? implode(' / ', $notes) : '';
+
+// คำนวณยอดรวมและสร้างแถวตาราง (อย่างน้อย 8 แถวเพื่อให้ฟอร์มดูสมดุลเวลาพิมพ์)
+$totalRequested = 0;
+$totalApproved  = 0;
+$hasApprovedVal = false;
+$minRows        = max(8, count($items));
+
+// 5. ล้าง Output Buffer และส่ง Header ดาวน์โหลดไฟล์ Excel
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
+
+$safeFileName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $requestNo);
 header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
-header('Content-Disposition: attachment; filename="' . $fileName . '"');
-header('Pragma: no-cache');
-header('Expires: 0');
+header('Content-Disposition: attachment; filename="Requisition_' . $safeFileName . '.xls"');
+header('Cache-Control: max-age=0');
+header('Pragma: public');
+
+// ส่ง UTF-8 BOM ป้องกันภาษาไทยเพี้ยนเมื่อเปิดใน Microsoft Excel
+echo "\xEF\xBB\xBF";
 ?>
-<!DOCTYPE html>
-<html lang="th">
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:x="urn:schemas-microsoft-com:office:excel"
+      xmlns="http://www.w3.org/TR/REC-html40">
 <head>
-    <meta charset="UTF-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <!--[if gte mso 9]>
+    <xml>
+        <x:ExcelWorkbook>
+            <x:ExcelWorksheets>
+                <x:ExcelWorksheet>
+                    <x:Name>แบบฟอร์มใบเบิก</x:Name>
+                    <x:WorksheetOptions>
+                        <x:Print>
+                            <x:ValidPrinterInfo/>
+                            <x:PaperSizeIndex>9</x:PaperSizeIndex>
+                            <x:HorizontalResolution>600</x:HorizontalResolution>
+                            <x:VerticalResolution>600</x:VerticalResolution>
+                        </x:Print>
+                        <x:FitToPage/>
+                        <x:Selected/>
+                        <x:DoNotDisplayGridlines/>
+                    </x:WorksheetOptions>
+                </x:ExcelWorksheet>
+            </x:ExcelWorksheets>
+        </x:ExcelWorkbook>
+    </xml>
+    <![endif]-->
     <style>
-        body, table, td, th { font-family: "TH Sarabun New", "THSarabunNew", sans-serif; color: #111; }
-        body { font-size: 16pt; }
-        .title { text-align: center; font-size: 22pt; font-weight: bold; }
-        .subtitle { text-align: center; font-size: 16pt; color: #555; margin-bottom: 12px; }
-        .date-line { width: 70%; margin: 0 auto 12px; border-collapse: collapse; text-align: center; }
-        .date-line td { padding: 2px 5px; }
-        .dotted { border-bottom: 1px dotted #000; }
-        .detail, .items { width: 100%; border-collapse: collapse; }
-        .detail td { padding: 4px 7px; vertical-align: top; }
-        .detail .label { width: 145px; font-weight: bold; white-space: nowrap; }
-        .detail .value { border-bottom: 1px dotted #777; }
-        .section { margin: 15px 0 6px; font-size: 18pt; font-weight: bold; }
-        .items th { background: #bfbfbf; border: 1px solid #000; padding: 5px 7px; text-align: center; font-weight: bold; }
-        .items td { border: 1px solid #000; padding: 5px 7px; }
-        .center { text-align: center; } .right { text-align: right; }
-        .footer { margin-top: 18px; color: #555; font-size: 13pt; text-align: right; }
+        @page {
+            size: A4 portrait;
+            margin: 0.5in 0.5in 0.5in 0.5in;
+            mso-header-margin: 0.3in;
+            mso-footer-margin: 0.3in;
+        }
+        body, table {
+            font-family: "TH Sarabun New", "Sarabun", Tahoma, sans-serif;
+            font-size: 15pt;
+            color: #1e293b;
+        }
+        table {
+            border-collapse: collapse;
+            table-layout: fixed;
+            width: 720px;
+        }
+        .banner {
+            background-color: #1f3864;
+            color: #ffffff;
+            font-size: 14pt;
+            font-weight: bold;
+            text-align: center;
+            vertical-align: middle;
+            height: 30px;
+        }
+        .form-title {
+            font-size: 20pt;
+            font-weight: bold;
+            color: #1f3864;
+            text-align: center;
+            vertical-align: middle;
+            height: 40px;
+        }
+        .label {
+            font-weight: bold;
+            color: #1e293b;
+            vertical-align: middle;
+            height: 28px;
+        }
+        .label-right {
+            font-weight: bold;
+            color: #1e293b;
+            text-align: right;
+            vertical-align: middle;
+            padding-right: 6px;
+        }
+        .val-dotted {
+            border-bottom: 1pt dotted #64748b;
+            vertical-align: middle;
+            padding-left: 6px;
+            height: 28px;
+        }
+        .val-center-dotted {
+            border-bottom: 1pt dotted #64748b;
+            text-align: center;
+            vertical-align: middle;
+            height: 28px;
+        }
+        .text-fmt {
+            mso-number-format: "\@";
+        }
+        .num-fmt {
+            mso-number-format: "\#\,\#\#0";
+        }
+        .th-cell {
+            background-color: #2c3e50;
+            color: #ffffff;
+            font-weight: bold;
+            text-align: center;
+            vertical-align: middle;
+            border: 1pt solid #2c3e50;
+            height: 32px;
+        }
+        .td-cell {
+            border: 1pt solid #2c3e50;
+            vertical-align: middle;
+            height: 28px;
+            padding: 2px 6px;
+        }
+        .zebra {
+            background-color: #f8fafc;
+        }
+        .total-cell {
+            background-color: #e9eef5;
+            color: #1f3864;
+            font-weight: bold;
+            border-top: 1pt solid #2c3e50;
+            border-left: 1pt solid #2c3e50;
+            border-right: 1pt solid #2c3e50;
+            border-bottom: 2.25pt double #2c3e50;
+            vertical-align: middle;
+            height: 32px;
+            padding: 2px 6px;
+        }
+        .sign-cell {
+            font-size: 14pt;
+            text-align: center;
+            vertical-align: middle;
+            height: 26px;
+        }
     </style>
 </head>
 <body>
-    <div class="title">แบบฟอร์มเบิกเอกสารเผยแพร่และของที่ระลึก</div>
-    <div class="subtitle">เลขที่คำขอ <?= $escape($request['request_no']) ?></div>
 
-    <table class="date-line"><tr>
-        <td>วันที่</td><td class="dotted"><?= date('d', strtotime($request['request_date'])) ?></td>
-        <td>เดือน</td><td class="dotted"><?= $thaiMonths[(int)date('n', strtotime($request['request_date']))] ?></td>
-        <td>พ.ศ.</td><td class="dotted"><?= (int)date('Y', strtotime($request['request_date'])) + 543 ?></td>
-    </tr></table>
+<table>
+    <!-- โครงสร้างกริดย่อย 10 คอลัมน์ (A-J) เพื่อให้หัวเอกสารและตารางตรงแนวกันพอดี A4 -->
+    <colgroup>
+        <col style="width: 52px;">  <!-- A -->
+        <col style="width: 92px;">  <!-- B -->
+        <col style="width: 86px;">  <!-- C -->
+        <col style="width: 78px;">  <!-- D -->
+        <col style="width: 78px;">  <!-- E -->
+        <col style="width: 78px;">  <!-- F -->
+        <col style="width: 64px;">  <!-- G -->
+        <col style="width: 64px;">  <!-- H -->
+        <col style="width: 64px;">  <!-- I -->
+        <col style="width: 64px;">  <!-- J -->
+    </colgroup>
 
-    <table class="detail">
-        <tr><td class="label">ผู้เบิก:</td><td class="value"><?= $escape($request['full_name'] ?: '-') ?></td></tr>
-        <tr><td class="label">โทรศัพท์:</td><td class="value"><?= $escape($request['phone_number'] ?: '-') ?></td></tr>
-        <tr><td class="label">ใช้ในวันที่:</td><td class="value"><?= $escape($thaiDate($request['use_date'])) ?></td></tr>
-        <tr><td class="label">ประเภทของงาน:</td><td class="value"><?= $escape($request['event_type'] ?: '-') ?></td></tr>
-        <tr><td class="label">ชื่องาน/โครงการ:</td><td class="value"><?= $escape($request['event_name'] ?: '-') ?></td></tr>
-        <tr><td class="label">สถานที่นำไปใช้:</td><td class="value"><?= $escape($request['location'] ?: '-') ?></td></tr>
-        <tr><td class="label">วัตถุประสงค์:</td><td class="value"><?= nl2br($escape($request['purpose'] ?: '-')) ?></td></tr>
-        <tr><td class="label">หมายเหตุ:</td><td class="value"><?= nl2br($escape($request['user_note'] ?: '-')) ?></td></tr>
-        <tr><td class="label">สถานะคำขอ:</td><td class="value"><?= $escape($request['status']) ?></td></tr>
-    </table>
+    <!-- แถบหัวหน่วยงาน -->
+    <tr>
+        <td colspan="10" class="banner">สำนักงานปรมาณูเพื่อสันติ (ปส.) </td>
+    </tr>
 
-    <div class="section">รายการสิ่งของที่ขอเบิก</div>
-    <table class="items">
-        <thead><tr><th style="width:7%">ลำดับ</th><th style="width:16%">รหัสพัสดุ</th><th>รายการสิ่งของ</th><th style="width:16%">หมวดหมู่</th><th style="width:12%">จำนวนที่ขอ</th><th style="width:12%">จำนวนอนุมัติ</th><th style="width:15%">ผลพิจารณา</th></tr></thead>
-        <tbody>
-        <?php if ($items): ?>
-            <?php foreach ($items as $index => $item): ?>
-                <tr><td class="center"><?= $index + 1 ?></td><td class="center"><?= $escape($item['item_code'] ?: '-') ?></td><td><?= $escape($item['item_name'] ?: 'ไม่พบรายการ') ?></td><td><?= $escape($item['category_name'] ?: '-') ?></td><td class="center"><?= number_format((int)$item['requested_qty']) ?></td><td class="center"><?= $item['approved_qty'] === null ? '-' : number_format((int)$item['approved_qty']) ?></td><td class="center"><?= $escape($item['item_status'] ?: '-') ?></td></tr>
-            <?php endforeach; ?>
-        <?php else: ?>
-            <tr><td colspan="7" class="center">ไม่พบรายการสิ่งของ</td></tr>
-        <?php endif; ?>
-        </tbody>
-    </table>
-    <div class="footer">ข้อมูล ณ วันที่ <?= $escape($generatedAt) ?></div>
+    <!-- ชื่อแบบฟอร์ม -->
+    <tr>
+        <td colspan="10" class="form-title">แบบฟอร์มเบิกเอกสารเผยแพร่และของที่ระลึก</td>
+    </tr>
+
+    <tr><td colspan="10" style="height: 8px;"></td></tr>
+
+    <!-- แถววันที่ -->
+    <tr>
+        <td colspan="2"></td>
+        <td class="label-right">วันที่</td>
+        <td class="val-center-dotted text-fmt"><?= $esc($reqDay) ?></td>
+        <td class="label-right">เดือน</td>
+        <td colspan="2" class="val-center-dotted"><?= $esc($reqMonth) ?></td>
+        <td class="label-right">พ.ศ.</td>
+        <td class="val-center-dotted text-fmt"><?= $esc($reqYear) ?></td>
+        <td></td>
+    </tr>
+
+    <tr><td colspan="10" style="height: 10px;"></td></tr>
+
+    <!-- เรียน -->
+    <tr>
+        <td class="label">เรียน</td>
+        <td colspan="9" style="vertical-align: middle;">หัวหน้ากลุ่มส่งเสริมฝึกอบรมและเผยแพร่ประชาสัมพันธ์</td>
+    </tr>
+
+    <tr><td colspan="10" style="height: 8px;"></td></tr>
+
+    <!-- เลขที่คำขอ + สถานะ -->
+    <tr>
+        <td colspan="2" class="label">เลขที่คำขอ:</td>
+        <td colspan="4" class="val-dotted text-fmt" style="font-weight: bold; color: #1f3864;"><?= $esc($requestNo) ?></td>
+        <td class="label-right">สถานะ:</td>
+        <td colspan="3" class="val-center-dotted" style="font-weight: bold; background-color: <?= $statusBg ?>; color: <?= $statusColor ?>;">
+            <?= $esc($statusText) ?>
+        </td>
+    </tr>
+
+    <!-- ผู้เบิก -->
+    <tr>
+        <td colspan="2" class="label">ผู้เบิก:</td>
+        <td colspan="8" class="val-dotted"><?= $esc($req['full_name'] ?: '-') ?></td>
+    </tr>
+
+    <!-- ใช้ในวันที่ + โทร -->
+    <tr>
+        <td colspan="2" class="label">ใช้ในวันที่:</td>
+        <td colspan="4" class="val-dotted"><?= $esc($useDateText) ?></td>
+        <td class="label-right">โทร:</td>
+        <td colspan="3" class="val-dotted "><?= $esc($phone) ?></td>
+    </tr>
+
+    <!-- ประเภทของงาน -->
+    <tr>
+        <td colspan="2" class="label">ประเภทของงาน:</td>
+        <td colspan="8" class="val-dotted"><?= $esc($req['event_type'] ?: '-') ?></td>
+    </tr>
+
+    <!-- ชื่องาน/โครงการ -->
+    <tr>
+        <td colspan="3" class="label">ชื่องาน/โครงการ/ประชุม/สัมมนา:</td>
+        <td colspan="7" class="val-dotted"><?= $esc($req['event_name'] ?: '-') ?></td>
+    </tr>
+
+    <!-- สถานที่นำไปใช้ -->
+    <tr>
+        <td colspan="2" class="label">สถานที่นำไปใช้:</td>
+        <td colspan="8" class="val-dotted"><?= $esc($req['location'] ?: '-') ?></td>
+    </tr>
+
+    <!-- วัตถุประสงค์ -->
+    <tr>
+        <td colspan="3" class="label">วัตถุประสงค์เพื่อใช้ในงาน:</td>
+        <td colspan="7" class="val-dotted"><?= $esc($req['purpose'] ?: '-') ?></td>
+    </tr>
+
+    <tr><td colspan="10" style="height: 14px;"></td></tr>
+
+    <!-- หัวตารางรายการสิ่งของ -->
+    <tr>
+        <td class="th-cell">ลำดับ</td>
+        <td colspan="5" class="th-cell">รายการเอกสารเผยแพร่และของที่ระลึก (หนังสือทั้งหมด)</td>
+        <td colspan="2" class="th-cell">จำนวนคำขอ</td>
+        <td colspan="2" class="th-cell">จำนวนอนุมัติ</td>
+    </tr>
+
+    <!-- แถวรายการสิ่งของ -->
+    <?php for ($i = 0; $i < $minRows; $i++):
+        $bgStyle = ($i % 2 === 1) ? 'background-color: #f8fafc;' : 'background-color: #ffffff;';
+        if (isset($items[$i])):
+            $item   = $items[$i];
+            $reqQty = (int)($item['requested_qty'] ?? 0);
+            $totalRequested += $reqQty;
+
+            $appQtyRaw = $item['approved_qty'] ?? null;
+            if (!$isPending && $appQtyRaw !== null && $appQtyRaw !== '') {
+                $appQtyVal      = (int)$appQtyRaw;
+                $totalApproved += $appQtyVal;
+                $hasApprovedVal = true;
+                $appDisplay     = $appQtyVal;
+                $appNumStyle    = "mso-number-format: '\#\,\#\#0';";
+            } else {
+                $appDisplay  = '-';
+                $appNumStyle = '';
+            }
+    ?>
+    <tr>
+        <td class="td-cell" style="text-align: center; <?= $bgStyle ?>"><?= $i + 1 ?></td>
+        <td colspan="5" class="td-cell" style="<?= $bgStyle ?>"><?= $esc($item['item_name'] ?: '-') ?></td>
+        <td colspan="2" class="td-cell" style="text-align: center; <?= $bgStyle ?> mso-number-format: '\#\,\#\#0';"><?= $reqQty ?></td>
+        <td colspan="2" class="td-cell" style="text-align: center; <?= $bgStyle ?> <?= $appNumStyle ?>"><?= $appDisplay ?></td>
+    </tr>
+    <?php else: ?>
+    <tr>
+        <td class="td-cell" style="text-align: center; <?= $bgStyle ?>">&nbsp;</td>
+        <td colspan="5" class="td-cell" style="<?= $bgStyle ?>">&nbsp;</td>
+        <td colspan="2" class="td-cell" style="<?= $bgStyle ?>">&nbsp;</td>
+        <td colspan="2" class="td-cell" style="<?= $bgStyle ?>">&nbsp;</td>
+    </tr>
+    <?php endif; endfor; ?>
+
+    <!-- แถวสรุปยอดรวม -->
+    <tr>
+        <td colspan="6" style="background-color: #e9eef5; color: #1f3864; font-weight: bold; text-align: center; vertical-align: middle; height: 32px; padding: 2px 6px; border-top: 1pt solid #2c3e50; border-bottom: 2.25pt double #2c3e50; border-left: 1pt solid #2c3e50; border-right: 1pt solid #2c3e50;">
+            รวมจำนวนทั้งสิ้น
+        </td>
+        <td colspan="2" style="background-color: #e9eef5; color: #1f3864; font-weight: bold; text-align: center; vertical-align: middle; height: 32px; padding: 2px 6px; border-top: 1pt solid #2c3e50; border-bottom: 2.25pt double #2c3e50; border-left: 1pt solid #2c3e50; border-right: 1pt solid #2c3e50; mso-number-format: '\#\,\#\#0';">
+            <?= $totalRequested ?>
+        </td>
+        <td colspan="2" style="background-color: #e9eef5; color: #1f3864; font-weight: bold; text-align: center; vertical-align: middle; height: 32px; padding: 2px 6px; border-top: 1pt solid #2c3e50; border-bottom: 2.25pt double #2c3e50; border-left: 1pt solid #2c3e50; border-right: 1pt solid #2c3e50; <?= $hasApprovedVal ? "mso-number-format: '\#\,\#\#0';" : '' ?>">
+            <?= $hasApprovedVal ? $totalApproved : '-' ?>
+        </td>
+    </tr>
+
+    <tr><td colspan="10" style="height: 22px;"></td></tr>
+
+    <!-- ส่วนลงชื่อ -->
+    <tr>
+        <td colspan="5" class="sign-cell">ลงชื่อ .................................................... ผู้ขอเบิก</td>
+        <td colspan="5" class="sign-cell">ลงชื่อ .................................................... ผู้อนุมัติ</td>
+    </tr>
+    <tr>
+        <td colspan="5" class="sign-cell">( <?= $esc($req['full_name'] ?: '....................................................') ?> )</td>
+        <td colspan="5" class="sign-cell">( .................................................... )</td>
+    </tr>
+    <tr>
+        <td colspan="5" class="sign-cell">ตำแหน่ง <?= $esc($req['position'] ?: '....................................................') ?></td>
+        <td colspan="5" class="sign-cell">ตำแหน่ง หัวหน้ากลุ่มส่งเสริมฝึกอบรมฯ </td>
+    </tr>
+    <tr>
+        <td colspan="5" class="sign-cell">วันที่ ........../........../..........</td>
+        <td colspan="5" class="sign-cell">วันที่ ........../........../..........</td>
+    </tr>
+</table>
+
 </body>
 </html>

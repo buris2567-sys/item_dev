@@ -1,18 +1,20 @@
 <?php
 // ไฟล์: actions/user/request_update.php
 session_start();
-require_once '../../config/db.php';
+require_once __DIR__ . '/../../config/db.php';
+require_once __DIR__ . '/request_mail_helper.php';
 
 // ตรวจสอบการล็อกอิน
 if (!isset($_SESSION['user_id'])) {
     header("Location: ../../index.php");
     exit;
 }
-
+$request_no = $prefix . $newNumber;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $user_id = $_SESSION['user_id'];
     $request_id = $_POST['request_id'] ?? null;
-
+  
+$request_no = trim((string)($_POST['request_no'] ?? ''));
     // รับค่าข้อมูลทั่วไปจากฟอร์ม
     $use_date = trim($_POST['use_date'] ?? '');
     $event_type = trim($_POST['event_type'] ?? '');
@@ -73,10 +75,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // ยืนยันการบันทึกข้อมูล
         $pdo->commit();
-        
-        $_SESSION['success'] = "แก้ไขคำขอเบิกสิ่งของเรียบร้อยแล้ว";
-        header("Location: ../../index.php?page=my_requests");
-        exit;
+
+        // ส่งอีเมลแจ้งเตือนการแก้ไขคำขอ ($isUpdate = true)
+
+
+    $sentCount = notifyAdminsOnRequest($pdo, (int)$request_id, true);
+     $safeReqNo = htmlspecialchars($request_no, ENT_QUOTES, 'UTF-8');
+    $mailNote  = $sentCount > 0 ? ' และส่งอีเมลแจ้งข้อมูลล่าสุดให้ผู้ดูแลระบบแล้ว' : '';
+
+    $_SESSION['alert'] = [
+        'type'    => 'success',
+        'icon'    => 'bi-pencil-square',
+        'title'   => 'บันทึกการแก้ไขคำขอเบิกสำเร็จ',
+        'message' => "อัปเดตรายละเอียดคำขอ <b>{$safeReqNo}</b> เรียบร้อยแล้ว{$mailNote}"
+    ];
+    header("Location: ../../index.php?page=my_requests");
+    exit;
+   
 
     } catch (Exception $e) {
         $pdo->rollBack();
