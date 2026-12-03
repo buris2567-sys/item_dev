@@ -12,6 +12,7 @@ $employmentTypes = $pdo->query('SELECT employment_type_id, type_name FROM employ
 $error = $_SESSION['register_error'] ?? '';
 $old = $_SESSION['register_old'] ?? [];
 unset($_SESSION['register_error'], $_SESSION['register_old']);
+//unset($_SESSION['register_error'], $_SESSION['register_old']); เพื่ออะไร? 
 if (empty($_SESSION['form_token'])) {
     $_SESSION['form_token'] = bin2hex(random_bytes(32));
 }

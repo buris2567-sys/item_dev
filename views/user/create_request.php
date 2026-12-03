@@ -107,7 +107,9 @@ $items = $pdo->query("
             <div class="row mb-3 align-items-center">
                 <div class="col-md-3 text-md-end fw-bold text-dark"><span class="text-danger">*</span> ใช้วันที่:</div>
                 <div class="col-md-6">
-                    <input type="date" name="use_date" class="form-control rounded-3 border-secondary border-opacity-25"
+                    
+                <input type="hidden" name="request_no" value="<?= htmlspecialchars($request['request_no'] ?? '') ?>">
+                <input type="date" name="use_date" class="form-control rounded-3 border-secondary border-opacity-25"
                         value="<?= htmlspecialchars($request_data['use_date'] ?? '') ?>" required>
                 </div>
             </div>
